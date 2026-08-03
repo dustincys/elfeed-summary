@@ -22,6 +22,8 @@
 ;;; Code:
 
 (require 'elfeed)
+(require 'cl-lib)
+(require 'helm)
 
 
 ;; elfeed utilities ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -99,14 +101,6 @@ Returns the chosen entry or nil if aborted."
     (error "Not in an Elfeed buffer"))))
 
 
-(defun elfeed-summary--save-summary (entry text)
-  "Save TEXT as summary for ENTRY and update the modification timestamp."
-  (elfeed-tag-1 entry 'summarized)
-  (elfeed-untag-1 entry 'to-summarize)
-  (elfeed-meta--put entry :summary text)
-  (elfeed-meta--put entry :summary-modified-at (float-time)))
-
-
 ;; ── Tagging helpers (moved here from `elfeed-summary-org-protocol') ──
 
 (defun elfeed-summary--elfeed-tag-1 (entry tag)
@@ -120,17 +114,52 @@ Returns the chosen entry or nil if aborted."
    entry (remove tag (elfeed-entry-tags entry))))
 
 
+(defun elfeed-summary--save-summary (entry text)
+  "Save TEXT as summary for ENTRY and update the modification timestamp."
+  (elfeed-summary--elfeed-tag-1 entry 'summarized)
+  (elfeed-summary--elfeed-untag-1 entry 'to-summarize)
+  (elfeed-meta--put entry :summary text)
+  (elfeed-meta--put entry :summary-modified-at (float-time)))
+
+
 ;; string operation ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
+(defun elfeed-summary--html-decode-entities (text)
+  "Decode common HTML named and numeric entities in TEXT."
+  (when (stringp text)
+    (let ((result text))
+      ;; Named entities
+      (dolist (pair '(("&amp;" . "&") ("&lt;" . "<") ("&gt;" . ">")
+                      ("&quot;" . "\"") ("&apos;" . "'")
+                      ("&rsquo;" . "'") ("&lsquo;" . "'")
+                      ("&rdquo;" . "\"") ("&ldquo;" . "\"")
+                      ("&mdash;" . "—") ("&ndash;" . "–")
+                      ("&hellip;" . "…") ("&nbsp;" . " ")
+                      ("&copy;" . "©") ("&reg;" . "®")
+                      ("&trade;" . "™") ("&deg;" . "°")))
+        (setq result (replace-regexp-in-string (car pair) (cdr pair) result t t)))
+      ;; Numeric entities (decimal: &#123; hex: &#x1F4A9;)
+      (setq result
+            (replace-regexp-in-string
+             "&#\\([0-9]+\\);"
+             (lambda (m) (char-to-string (string-to-number (match-string 1 m))))
+             result t t))
+      (setq result
+            (replace-regexp-in-string
+             "&#[xX]\\([0-9a-fA-F]+\\);"
+             (lambda (m) (char-to-string (string-to-number (match-string 1 m) 16)))
+             result t t))
+      result)))
 
 (defun elfeed-summary--html-to-text-simple (html)
-  "Convert HTML to single-line text by stripping tags."
-  (replace-regexp-in-string
-   "^ *\\| *$" ""
+  "Convert HTML to single-line text by stripping tags and decoding entities."
+  (elfeed-summary--html-decode-entities
    (replace-regexp-in-string
-    "[ \t\n]+" " "
+    "^ *\\| *$" ""
     (replace-regexp-in-string
-     "<[^>]+>" "" html))))
+     "[ \t\n]+" " "
+     (replace-regexp-in-string
+      "<[^>]+>" "" html)))))
 
 
 (defun elfeed-summary--extract-biorxiv-doi (url)
@@ -147,18 +176,20 @@ Returns the chosen entry or nil if aborted."
        doi))))
 
 (defun elfeed-summary--pubmed-url-to-pmid (url)
-  (when
-      (string-match
-       "pubmed\\.ncbi\\.nlm\\.nih\\.gov/\\([0-9]+\\)"
-       url)
-    (match-string 1 url)))
+  (when (stringp url)
+    (when
+        (string-match
+         "pubmed\\.ncbi\\.nlm\\.nih\\.gov/\\([0-9]+\\)"
+         url)
+      (match-string 1 url))))
 
 (defun elfeed-summary--science-url-to-doi (url)
-  (when
-      (string-match
-       "science\\.org/doi/\\(?:full/\\|abs/\\)?\\([^?]+\\)"
-       url)
-    (match-string 1 url)))
+  (when (stringp url)
+    (when
+        (string-match
+         "science\\.org/doi/\\(?:full/\\|abs/\\)?\\([^?]+\\)"
+         url)
+      (match-string 1 url))))
 
 
 ;; url operations ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -215,7 +246,7 @@ Returns the chosen entry or nil if aborted."
    tags
    node))
 
-;; time operations ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; ─── time string operation ─────────────────────────────────────────────────;
 
 (defun elfeed-summary--parse-rdf-date (date-str)
   "Try to parse DATE-STR as ISO 8601 or fallback.
@@ -223,10 +254,8 @@ Return a time value (seconds since epoch) or nil."
   (when (stringp date-str)
     (condition-case nil
         (if (fboundp 'iso8601-parse-string)
-            ;; Emacs 26+
             (let ((time (iso8601-parse-string date-str)))
               (encode-time (decoded-time-add time (make-decoded-time))))
-          ;; Fallback: try parse-time-string
           (let ((parsed (parse-time-string date-str)))
             (when (car parsed) ; at least year
               (encode-time parsed))))

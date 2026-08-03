@@ -2,7 +2,7 @@
 
 ;; Author: Yanshuo Chu <yanshuochu@qq.com>
 ;; Version: 0.1.0
-;; Package-Requires: ((emacs "30.2") (elfeed "3.5") (elfeed-goodies "0.9") (org "9.6"))
+;; Package-Requires: ((emacs "30.2") (elfeed "3.5") (elfeed-goodies "0.9") (org "9.6") (helm "3.8"))
 ;; Keywords: news, paper
 ;; URL: https://github.com/yourname/elfeed-summary
 
@@ -57,7 +57,10 @@
 
 (defun elfeed-summary-initialize ()
   (elfeed-summary--load-env-file
-   elfeed-summary--env-file))
+   elfeed-summary--env-file)
+  ;; Restore persistent summary search index
+  (when (fboundp 'elfeed-summary--restore-index)
+    (elfeed-summary--restore-index)))
 
 (defcustom elfeed-summary-pubmed-email
   nil

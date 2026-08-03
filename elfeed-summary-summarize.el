@@ -41,11 +41,9 @@ After the process finishes, each entry is tagged, its summary is saved,
 zotra integration is attempted, and it is queued for async indexing."
   (let* ((temp-in-file (make-temp-file "elfeed-urls-"))
          (temp-out-file (make-temp-file "elfeed-results-"))
-         (command (format "node %s %s %s"
-                          elfeed-summary-node-fetch-script
-                          temp-in-file
-                          temp-out-file))
-         (proc (start-process-shell-command "elfeed-fetch-batch" nil command)))
+         (proc (start-process "elfeed-fetch-batch" nil
+                              "node" elfeed-summary-node-fetch-script
+                              temp-in-file temp-out-file)))
     (message "AI summarizing...")
     (message "Input URLs file: %s" temp-in-file)
     (message "Output file: %s" temp-out-file)

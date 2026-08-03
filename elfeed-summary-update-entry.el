@@ -79,7 +79,7 @@ If ENTRY is nil, use current Elfeed entry."
                          (doi (when doi-url
                                 (replace-regexp-in-string "^https://doi.org/" "" doi-url)))
                          (authors-raw (alist-get 'author paper))
-                         (authors (mapcar (lambda (a) (list :name (alist-get 'name a)))
+                         (authors (mapcar (lambda (a) (list 'name (alist-get 'name a)))
                                           authors-raw))
                          (last-author (car (last authors-raw)))
                          (affiliations (alist-get 'affiliation last-author))
@@ -149,7 +149,7 @@ If ENTRY is nil, use current Elfeed entry."
                  (abstract (alist-get 'abstract data))
                  (authors-full (alist-get 'authors data))
                  (authors (mapcar (lambda (a)
-                                    (list :name (alist-get 'name a)))
+                                    (list 'name (alist-get 'name a)))
                                   authors-full))
                  (last-author (car (last authors-full)))
                  (institution (car (alist-get 'affiliations last-author)))
@@ -203,7 +203,7 @@ If ENTRY is nil, use current Elfeed entry."
                  (abstract (alist-get 'abstract data))
                  (authors-full (alist-get 'authors data))
                  (authors (mapcar (lambda (a)
-                                    (list :name (alist-get 'name a)))
+                                    (list 'name (alist-get 'name a)))
                                   authors-full))
                  (last-author (car (last authors-full)))
                  (institution (car (alist-get 'affiliations last-author)))
@@ -270,10 +270,10 @@ Returns t if elfeed-score is not available (conservative default)."
                 (when api-doi (elfeed-meta--put entry :doi api-doi))
                 (when abstract (elfeed-meta--put entry :abstract abstract))
                 (when authors-raw
-                  (let ((authors (mapcar (lambda (x) (list :name (string-trim x)))
+                  (let ((authors (mapcar (lambda (x) (list 'name (string-trim x)))
                                          (split-string authors-raw ";"))))
                     (when (and authors author_corresponding)
-                      (setcar (last authors) (list :name (string-trim author_corresponding))))
+                      (setcar (last authors) (list 'name (string-trim author_corresponding))))
                     (elfeed-meta--put entry :authors authors)))
                 (when institution (elfeed-meta--put entry :author_corresponding_institution institution))
                 (elfeed-db-save)
@@ -313,10 +313,10 @@ Returns t if elfeed-score is not available (conservative default)."
                                     (when api-doi (elfeed-meta--put entry :doi api-doi))
                                     (when abstract (elfeed-meta--put entry :abstract abstract))
                                     (when authors-raw
-                                      (let ((authors (mapcar (lambda (x) (list :name (string-trim x)))
+                                      (let ((authors (mapcar (lambda (x) (list 'name (string-trim x)))
                                                              (split-string authors-raw ";"))))
                                         (when (and authors author_corresponding)
-                                          (setcar (last authors) (list :name (string-trim author_corresponding))))
+                                          (setcar (last authors) (list 'name (string-trim author_corresponding))))
                                         (elfeed-meta--put entry :authors authors)))
                                     (when institution (elfeed-meta--put entry :author_corresponding_institution institution))
                                     (elfeed-db-save)
@@ -332,9 +332,11 @@ Returns t if elfeed-score is not available (conservative default)."
 
 (defun elfeed-summary--elfeed-auto-update-biorxiv (type entry db-entry)
   "Auto-update bioRxiv entries when new items arrive.
-Intended for use with `elfeed-new-entry-hook'."
+Intended for use with `elfeed-new-entry-hook'.
+Only updates entries that pass the high-score threshold."
   (when (and (eq type :rss)
-             (string-match-p "biorxiv" (elfeed-feed-url (elfeed-db-get-feed (elfeed-entry-feed-id db-entry)))))
+             (string-match-p "biorxiv" (elfeed-feed-url (elfeed-db-get-feed (elfeed-entry-feed-id db-entry))))
+             (elfeed-summary--biorxiv-high-score-p db-entry))
     (run-with-idle-timer 2 nil #'elfeed-summary--update-biorxiv-entry-async db-entry)))
 
 

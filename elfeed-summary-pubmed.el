@@ -27,8 +27,8 @@
     (append
      params
      `(("email" ,elfeed-summary-pubmed-email))
-     (when elfeed-summary--pubmed-api-key
-       `(("api_key" ,elfeed-summary--pubmed-api-key)))))))
+     (when elfeed-summary-pubmed-api-key
+       `(("api_key" ,elfeed-summary-pubmed-api-key)))))))
 
 (defun elfeed-summary--pubmed-doi-to-pmid (doi)
   (let*

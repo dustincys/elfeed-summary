@@ -4,6 +4,26 @@
 
 (require 'elfeed-summary-utils)
 
+(defun elfeed-summary--latex-escape (text)
+  "Escape LaTeX special characters in TEXT."
+  (when (stringp text)
+    (let ((result text))
+      (dolist (pair '(("\\" . "\\\\textbackslash{}")
+                      ("&" . "\\&")
+                      ("%" . "\\%")
+                      ("$" . "\\$")
+                      ("#" . "\\#")
+                      ("_" . "\\_")
+                      ("{" . "\\{")
+                      ("}" . "\\}")
+                      ("~" . "\\textasciitilde{}")
+                      ("^" . "\\textasciicircum{}")))
+        (setq result (replace-regexp-in-string
+                      (regexp-quote (car pair))
+                      (cdr pair)
+                      result t t)))
+      result)))
+
 (defun elfeed-summary--entry-to-tex (entry)
   "Format a single Elfeed ENTRY as a LaTeX section.
 Returns a string with \\section, metadata, summary, and abstract."
@@ -18,27 +38,27 @@ Returns a string with \\section, metadata, summary, and abstract."
          (bib (elfeed-meta entry :bib))
          (feed (elfeed-feed-title (elfeed-entry-feed entry))))
     (with-temp-buffer
-      (insert (format "\\section{%s}\n" (or title "Untitled")))
+      (insert (format "\\section{%s}\n" (elfeed-summary--latex-escape (or title "Untitled"))))
       (insert "\\begin{itemize}\n")
       (when feed
-        (insert (format "  \\item Feed: %s\n" feed)))
+        (insert (format "  \\item Feed: %s\n" (elfeed-summary--latex-escape feed))))
       (when date
         (insert (format "  \\item Date: %s\n" date)))
       (when doi
-        (insert (format "  \\item DOI: \\href{https://doi.org/%s}{%s}\n" doi doi)))
+        (insert (format "  \\item DOI: \\href{https://doi.org/%s}{%s}\n" doi (elfeed-summary--latex-escape doi))))
       (when link
         (insert (format "  \\item URL: \\url{%s}\n" link)))
       (when authors
         (insert "  \\item Authors: ")
         (dolist (a authors)
-          (insert (format "%s, " (alist-get 'name a))))
+          (insert (format "%s, " (elfeed-summary--latex-escape (alist-get 'name a)))))
         (delete-char -2)
         (insert "\n"))
       (insert "\\end{itemize}\n")
       (when summary
-        (insert (format "\\subsection*{Summary}\n%s\n" summary)))
+        (insert (format "\\subsection*{Summary}\n%s\n" (elfeed-summary--latex-escape summary))))
       (when abstract
-        (insert (format "\\subsection*{Abstract}\n%s\n" abstract)))
+        (insert (format "\\subsection*{Abstract}\n%s\n" (elfeed-summary--latex-escape abstract))))
       (when bib
         (insert (format "\\subsection*{BibTeX}\n\\begin{MyVerbatim}\n%s\n\\end{MyVerbatim}\n" bib)))
       (insert "\n")

@@ -55,6 +55,18 @@ Set this to a key sequence before loading to customize bindings.")
     map)
   "Keymap for elfeed-summary commands in `elfeed-show-mode'.")
 
+;; ── Hook functions (named so remove-hook can find them) ────────────────
+
+(defun elfeed-summary--setup-search-keymap ()
+  "Set elfeed-summary keybindings as parent of the search-mode keymap."
+  (set-keymap-parent elfeed-summary-search-mode-map
+                     (current-local-map)))
+
+(defun elfeed-summary--setup-show-keymap ()
+  "Set elfeed-summary keybindings as parent of the show-mode keymap."
+  (set-keymap-parent elfeed-summary-show-mode-map
+                     (current-local-map)))
+
 ;; ── Minor mode for enabling bindings ───────────────────────────────────
 
 ;;;###autoload
@@ -66,17 +78,13 @@ When enabled, adds summary-related commands to Elfeed buffers."
   (if elfeed-summary-mode
       (progn
         (add-hook 'elfeed-search-mode-hook
-                  (lambda () (set-keymap-parent elfeed-summary-search-mode-map
-                                           (current-local-map))))
+                  #'elfeed-summary--setup-search-keymap)
         (add-hook 'elfeed-show-mode-hook
-                  (lambda () (set-keymap-parent elfeed-summary-show-mode-map
-                                           (current-local-map)))))
+                  #'elfeed-summary--setup-show-keymap))
     (remove-hook 'elfeed-search-mode-hook
-                 (lambda () (set-keymap-parent elfeed-summary-search-mode-map
-                                         (current-local-map))))
+                 #'elfeed-summary--setup-search-keymap)
     (remove-hook 'elfeed-show-mode-hook
-                 (lambda () (set-keymap-parent elfeed-summary-show-mode-map
-                                         (current-local-map))))))
+                 #'elfeed-summary--setup-show-keymap)))
 
 
 (provide 'elfeed-summary-keys)
