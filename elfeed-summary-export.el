@@ -1,6 +1,4 @@
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-;; export
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; ── LaTeX export ─────────────────────────────────────────────────────────
 
 (require 'elfeed-summary-utils)
 
@@ -149,9 +147,7 @@ COMPILE:
        output-base))
     tex-file))
 
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-;; convenience command
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; ── Convenience commands ─────────────────────────────────────────────────
 
 (defun elfeed-summary--export-search-to-pdf ()
   "Export current Elfeed search results directly to PDF."

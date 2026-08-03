@@ -88,15 +88,7 @@ zotra integration is attempted, and it is queued for async indexing."
                      (ignore-errors (delete-file temp-out-file))
                      (message "Batch fetch done!")
                      (elfeed-db-save)
-                     ;; Refresh UI
-                     (when (eq major-mode 'elfeed-search-mode)
-                       (elfeed-search-update-line))
-                     (let ((show-buffer (get-buffer "*elfeed-entry*")))
-                       (when show-buffer
-                         (with-current-buffer show-buffer
-                           (when (and (boundp 'elfeed-show-entry)
-                                      (equal elfeed-show-entry entry))
-                             (elfeed-show-refresh))))))
+                     (elfeed-summary--refresh-elfeed-ui)))
                  (error (message "Update summary failed: %s" err)))
              (progn
                (ignore-errors (delete-file temp-out-file))

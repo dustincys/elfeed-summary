@@ -25,6 +25,53 @@
 (declare-function elfeed-score-scoring-get-score-from-entry "elfeed-score" (entry))
 
 
+;; ── Shared helpers ──────────────────────────────────────────────────────
+
+(defun elfeed-summary--write-entry-metadata (entry data)
+  "Write metadata alist DATA into ENTRY and save the database.
+DATA is an alist with keys :title, :abstract, :doi, :authors,
+:institution, and optionally :pmid."
+  (let ((title (alist-get 'title data))
+        (abstract (alist-get 'abstract data))
+        (doi (alist-get 'doi data))
+        (authors (alist-get 'authors data))
+        (institution (alist-get 'institution data))
+        (pmid (alist-get 'pmid data)))
+    (when title (elfeed-meta--put entry :title title))
+    (when abstract (elfeed-meta--put entry :abstract abstract))
+    (when doi (elfeed-meta--put entry :doi doi))
+    (when authors (elfeed-meta--put entry :authors authors))
+    (when institution (elfeed-meta--put entry :author_corresponding_institution institution))
+    (when pmid (elfeed-meta--put entry :pmid pmid))
+    (elfeed-db-save)
+    (elfeed-summary--refresh-elfeed-ui)))
+
+(defun elfeed-summary--parse-biorxiv-json (entry json)
+  "Parse bioRxiv API JSON response and write metadata to ENTRY."
+  (let* ((collection (alist-get 'collection json))
+         (paper (cond ((listp collection) (car (last collection)))
+                      ((and collection (listp (car collection))) collection)
+                      (t nil))))
+    (when paper
+      (let ((authors-raw (alist-get 'authors paper))
+            (abstract (alist-get 'abstract paper))
+            (api-doi (alist-get 'doi paper))
+            (author_corresponding (alist-get 'author_corresponding paper))
+            (institution (alist-get 'author_corresponding_institution paper)))
+        (when api-doi (elfeed-meta--put entry :doi api-doi))
+        (when abstract (elfeed-meta--put entry :abstract abstract))
+        (when authors-raw
+          (let ((authors (mapcar (lambda (x) (list 'name (string-trim x)))
+                                 (split-string authors-raw ";"))))
+            (when (and authors author_corresponding)
+              (setcar (last authors) (list 'name (string-trim author_corresponding))))
+            (elfeed-meta--put entry :authors authors)))
+        (when institution (elfeed-meta--put entry :author_corresponding_institution institution))
+        (elfeed-db-save)
+        (elfeed-summary--refresh-elfeed-ui)
+        (message "Updated bioRxiv metadata: %s" api-doi)))))
+
+
 ;; ── Nature ─────────────────────────────────────────────────────────────
 
 (defun elfeed-summary--update-nature-entry (&optional entry)
@@ -35,48 +82,30 @@ If ENTRY is nil, use current Elfeed entry."
   (interactive)
   (let* ((entry (or entry (elfeed-summary--get-current-entry)))
          (link (elfeed-entry-link entry)))
-    (message "DEBUG: Entry link: %s" link)
     (unless link
       (error "No entry link found"))
     (condition-case err
         (let ((buffer (url-retrieve-synchronously link t t 15)))
-          (message "DEBUG: HTTP buffer retrieved: %s" (if buffer "yes" "no"))
           (unless buffer
             (error "Failed retrieving Nature page"))
           (unwind-protect
               (with-current-buffer buffer
-                ;; skip HTTP headers
-                (goto-char (point-min))
-                (message "DEBUG: Buffer size: %d" (buffer-size))
                 (unless (re-search-forward "\r?\n\r?\n" nil t)
                   (error "Cannot find HTTP header end"))
-                (message "DEBUG: Headers skipped, point at: %d" (point))
-                ;; parse html
                 (let* ((dom (libxml-parse-html-region (point) (point-max)))
                        (script-nodes (dom-by-tag dom 'script))
                        (json-text nil))
-                  (message "DEBUG: DOM parsed, script nodes found: %d" (length script-nodes))
-                  ;; find application/ld+json
                   (dolist (node script-nodes)
-                    (let ((type (dom-attr node 'type)))
-                      (when (string= type "application/ld+json")
-                        (setq json-text (car (dom-children node)))
-                        (message "DEBUG: Found ld+json script, length: %d"
-                                 (if json-text (length json-text) 0)))))
+                    (when (string= (dom-attr node 'type) "application/ld+json")
+                      (setq json-text (car (dom-children node)))))
                   (unless json-text
                     (error "No JSON-LD found"))
-                  (message "DEBUG: JSON-LD text begins: %s..."
-                           (substring json-text 0 (min 80 (length json-text))))
-                  ;; parse JSON
                   (let* ((json-object-type 'alist)
                          (json-array-type 'list)
                          (json-key-type 'symbol)
                          (data (json-read-from-string json-text))
                          (paper (alist-get 'mainEntity data))
-                         (title (alist-get 'headline paper))
-                         (abstract (alist-get 'description paper))
-                         (doi-url (alist-get 'sameAs paper))
-                         (doi (when doi-url
+                         (doi (when-let ((doi-url (alist-get 'sameAs paper)))
                                 (replace-regexp-in-string "^https://doi.org/" "" doi-url)))
                          (authors-raw (alist-get 'author paper))
                          (authors (mapcar (lambda (a) (list 'name (alist-get 'name a)))
@@ -86,44 +115,18 @@ If ENTRY is nil, use current Elfeed entry."
                          (first-affiliation (cond ((listp affiliations) (car affiliations))
                                                   ((vectorp affiliations) (aref affiliations 0))
                                                   (t nil)))
-                         (institution (when first-affiliation
-                                        (alist-get 'name first-affiliation)))
-                         (result `((title . ,title)
-                                   (abstract . ,abstract)
-                                   (doi . ,doi)
-                                   (institution . ,institution)
-                                   (authors . ,authors))))
-                    (message "DEBUG: Title: %s" (or title "none"))
-                    (message "DEBUG: Abstract: %s..." (substring (or abstract "") 0 (min 80 (length (or abstract "")))))
-                    (message "DEBUG: DOI: %s" (or doi "none"))
-                    (message "DEBUG: Authors count: %d" (length authors))
-                    (message "DEBUG: Institution: %s" (or institution "none"))
-                    ;; update metadata
-                    (elfeed-meta--put entry :title title)
-                    (elfeed-meta--put entry :abstract abstract)
-                    (elfeed-meta--put entry :doi doi)
-                    (elfeed-meta--put entry :authors authors)
-                    (elfeed-meta--put entry :author_corresponding_institution institution)
-                    ;; persist db
-                    (elfeed-db-save)
-                    (message "DEBUG: Metadata saved to database.")
-                    ;; refresh UI
-                    (when (get-buffer "*elfeed-search*")
-                      (with-current-buffer "*elfeed-search*"
-                        (elfeed-search-update :force))
-                      (message "DEBUG: Search buffer refreshed."))
-                    (when (get-buffer "*elfeed-entry*")
-                      (with-current-buffer "*elfeed-entry*"
-                        (elfeed-show-refresh))
-                      (message "DEBUG: Entry show buffer refreshed."))
+                         (metadata `((title . ,(alist-get 'headline paper))
+                                     (abstract . ,(alist-get 'description paper))
+                                     (doi . ,doi)
+                                     (institution . ,(when first-affiliation
+                                                      (alist-get 'name first-affiliation)))
+                                     (authors . ,authors))))
+                    (elfeed-summary--write-entry-metadata entry metadata)
                     (message "Updated Nature metadata: %s" doi)
-                    result)))
-            ;; cleanup
-            (kill-buffer buffer)
-            (message "DEBUG: HTTP buffer killed.")))
+                    metadata)))
+            (kill-buffer buffer)))
       (error
        (message "Nature metadata update failed: %s (%S)" link err)
-       (message "DEBUG: Error details: %s" (error-message-string err))
        nil))))
 
 
@@ -138,49 +141,27 @@ If ENTRY is nil, use current Elfeed entry."
       (error "No entry link found"))
     (unless (string-match "pubmed\\.ncbi\\.nlm\\.nih\\.gov" link)
       (error "Not a PubMed URL"))
-    (let* ((pmid (elfeed-summary--pubmed-url-to-pmid link)))
+    (let ((pmid (elfeed-summary--pubmed-url-to-pmid link)))
       (unless pmid
         (error "Cannot extract PMID from PubMed URL"))
       (message "PubMed PMID: %s" pmid)
       (condition-case err
           (let* ((data (elfeed-summary--pubmed-fetch-by-pmid pmid))
-                 (doi (alist-get 'doi data))
-                 (title (alist-get 'title data))
-                 (abstract (alist-get 'abstract data))
                  (authors-full (alist-get 'authors data))
-                 (authors (mapcar (lambda (a)
-                                    (list 'name (alist-get 'name a)))
-                                  authors-full))
                  (last-author (car (last authors-full)))
-                 (institution (car (alist-get 'affiliations last-author)))
-                 (result `((title . ,title)
-                           (abstract . ,abstract)
-                           (doi . ,doi)
-                           (pmid . ,pmid)
-                           (institution . ,institution)
-                           (authors . ,authors))))
-            (message "DEBUG: Title: %s" (or title "none"))
-            (message "DEBUG: Authors count: %d" (length authors))
-            (message "DEBUG: Authors: %S" authors)
-            (message "DEBUG: Institution: %s" (or institution "none"))
-            (elfeed-meta--put entry :title title)
-            (elfeed-meta--put entry :abstract abstract)
-            (elfeed-meta--put entry :doi doi)
-            (elfeed-meta--put entry :pmid pmid)
-            (elfeed-meta--put entry :authors authors)
-            (elfeed-meta--put entry :author_corresponding_institution institution)
-            (elfeed-db-save)
-            (when (get-buffer "*elfeed-search*")
-              (with-current-buffer "*elfeed-search*"
-                (elfeed-search-update :force)))
-            (when (get-buffer "*elfeed-entry*")
-              (with-current-buffer "*elfeed-entry*"
-                (elfeed-show-refresh)))
-            (message "Updated PubMed metadata: PMID=%s DOI=%s" pmid doi)
-            result)
+                 (metadata `((title . ,(alist-get 'title data))
+                             (abstract . ,(alist-get 'abstract data))
+                             (doi . ,(alist-get 'doi data))
+                             (pmid . ,pmid)
+                             (institution . ,(car (alist-get 'affiliations last-author)))
+                             (authors . ,(mapcar (lambda (a) (list 'name (alist-get 'name a)))
+                                                 authors-full)))))
+            (elfeed-summary--write-entry-metadata entry metadata)
+            (message "Updated PubMed metadata: PMID=%s DOI=%s"
+                     pmid (alist-get 'doi data))
+            metadata)
         (error
          (message "PubMed metadata update failed: %s (%S)" link err)
-         (message "DEBUG: Error details: %s" (error-message-string err))
          nil)))))
 
 
@@ -193,46 +174,25 @@ If ENTRY is nil, use current Elfeed entry."
          (link (elfeed-entry-link entry)))
     (unless link
       (error "No entry link found"))
-    (let* ((doi (elfeed-summary--science-url-to-doi link)))
+    (let ((doi (elfeed-summary--science-url-to-doi link)))
       (unless doi
         (error "Cannot extract DOI from Science URL"))
       (message "Science DOI: %s" doi)
       (condition-case err
           (let* ((data (elfeed-summary--pubmed-fetch-by-doi doi))
-                 (title (alist-get 'title data))
-                 (abstract (alist-get 'abstract data))
                  (authors-full (alist-get 'authors data))
-                 (authors (mapcar (lambda (a)
-                                    (list 'name (alist-get 'name a)))
-                                  authors-full))
                  (last-author (car (last authors-full)))
-                 (institution (car (alist-get 'affiliations last-author)))
-                 (result `((title . ,title)
-                           (abstract . ,abstract)
-                           (doi . ,doi)
-                           (institution . ,institution)
-                           (authors . ,authors))))
-            (message "DEBUG: Title: %s" (or title "none"))
-            (message "DEBUG: Authors count: %d" (length authors))
-            (message "DEBUG: Authors: %S" authors)
-            (message "DEBUG: Institution: %s" (or institution "none"))
-            (elfeed-meta--put entry :title title)
-            (elfeed-meta--put entry :abstract abstract)
-            (elfeed-meta--put entry :doi doi)
-            (elfeed-meta--put entry :authors authors)
-            (elfeed-meta--put entry :author_corresponding_institution institution)
-            (elfeed-db-save)
-            (when (get-buffer "*elfeed-search*")
-              (with-current-buffer "*elfeed-search*"
-                (elfeed-search-update :force)))
-            (when (get-buffer "*elfeed-entry*")
-              (with-current-buffer "*elfeed-entry*"
-                (elfeed-show-refresh)))
+                 (metadata `((title . ,(alist-get 'title data))
+                             (abstract . ,(alist-get 'abstract data))
+                             (doi . ,doi)
+                             (institution . ,(car (alist-get 'affiliations last-author)))
+                             (authors . ,(mapcar (lambda (a) (list 'name (alist-get 'name a)))
+                                                 authors-full)))))
+            (elfeed-summary--write-entry-metadata entry metadata)
             (message "Updated Science metadata: %s" doi)
-            result)
+            metadata)
         (error
          (message "Science metadata update failed: %s (%S)" link err)
-         (message "DEBUG: Error details: %s" (error-message-string err))
          nil)))))
 
 
@@ -255,38 +215,16 @@ Returns t if elfeed-score is not available (conservative default)."
       (error "No DOI found for bioRxiv entry"))
     (let ((url-request-extra-headers '(("User-Agent" . "Emacs"))))
       (condition-case err
-          (let* ((json (elfeed-summary--http-get-json
-                        (format "https://api.biorxiv.org/details/biorxiv/%s" doi)))
-                 (collection (alist-get 'collection json))
-                 (paper (cond ((listp collection) (car (last collection)))
-                              ((and collection (listp (car collection))) collection)
-                              (t nil))))
-            (when paper
-              (let ((authors-raw (alist-get 'authors paper))
-                    (abstract (alist-get 'abstract paper))
-                    (api-doi (alist-get 'doi paper))
-                    (author_corresponding (alist-get 'author_corresponding paper))
-                    (institution (alist-get 'author_corresponding_institution paper)))
-                (when api-doi (elfeed-meta--put entry :doi api-doi))
-                (when abstract (elfeed-meta--put entry :abstract abstract))
-                (when authors-raw
-                  (let ((authors (mapcar (lambda (x) (list 'name (string-trim x)))
-                                         (split-string authors-raw ";"))))
-                    (when (and authors author_corresponding)
-                      (setcar (last authors) (list 'name (string-trim author_corresponding))))
-                    (elfeed-meta--put entry :authors authors)))
-                (when institution (elfeed-meta--put entry :author_corresponding_institution institution))
-                (elfeed-db-save)
-                (when (get-buffer "*elfeed-search*")
-                  (with-current-buffer "*elfeed-search*"
-                    (elfeed-search-update :force)))
-                (message "Updated bioRxiv metadata: %s" api-doi))))
+          (elfeed-summary--parse-biorxiv-json
+           entry
+           (elfeed-summary--http-get-json
+            (format "https://api.biorxiv.org/details/biorxiv/%s" doi)))
         (error (message "bioRxiv update failed: %S" err))))))
 
 (defun elfeed-summary--update-biorxiv-entry-async (entry)
   "Asynchronously update bioRxiv metadata for ENTRY."
-  (let* ((doi (or (elfeed-meta entry :doi)
-                  (elfeed-summary--extract-biorxiv-doi (elfeed-entry-link entry)))))
+  (let ((doi (or (elfeed-meta entry :doi)
+                 (elfeed-summary--extract-biorxiv-doi (elfeed-entry-link entry)))))
     (when doi
       (url-retrieve (format "https://api.biorxiv.org/details/biorxiv/%s" doi)
                     (lambda (status)
@@ -297,33 +235,7 @@ Returns t if elfeed-score is not available (conservative default)."
                             (progn
                               (goto-char (point-min))
                               (re-search-forward "\r?\n\r?\n" nil t)
-                              (let* ((json (json-read))
-                                     (collection (alist-get 'collection json))
-                                     (paper (cond ((listp collection)
-                                                   (car (last collection)))
-                                                  ((and collection (listp (car collection)))
-                                                   collection)
-                                                  (t nil))))
-                                (when paper
-                                  (let ((authors-raw (alist-get 'authors paper))
-                                        (abstract (alist-get 'abstract paper))
-                                        (api-doi (alist-get 'doi paper))
-                                        (author_corresponding (alist-get 'author_corresponding paper))
-                                        (institution (alist-get 'author_corresponding_institution paper)))
-                                    (when api-doi (elfeed-meta--put entry :doi api-doi))
-                                    (when abstract (elfeed-meta--put entry :abstract abstract))
-                                    (when authors-raw
-                                      (let ((authors (mapcar (lambda (x) (list 'name (string-trim x)))
-                                                             (split-string authors-raw ";"))))
-                                        (when (and authors author_corresponding)
-                                          (setcar (last authors) (list 'name (string-trim author_corresponding))))
-                                        (elfeed-meta--put entry :authors authors)))
-                                    (when institution (elfeed-meta--put entry :author_corresponding_institution institution))
-                                    (elfeed-db-save)
-                                    (when (get-buffer "*elfeed-search*")
-                                      (with-current-buffer "*elfeed-search*"
-                                        (elfeed-search-update :force)))
-                                    (message "Updated bioRxiv metadata: %s" api-doi)))))
+                              (elfeed-summary--parse-biorxiv-json entry (json-read)))
                           (error (message "bioRxiv async update failed: %S" err))))
                       nil t)))))
 
@@ -375,23 +287,13 @@ Only updates entries that pass the high-score threshold."
   (let ((updated 0))
     (maphash
      (lambda (_id entry)
-       (if (elfeed-summary--biorxiv-high-score-p entry)
-           (progn
-             (setq updated (1+ updated))
-             (message "Updating bioRxiv entry %d..." updated)
-             (elfeed-summary--update-biorxiv-entry entry))))
+       (when (elfeed-summary--biorxiv-high-score-p entry)
+         (setq updated (1+ updated))
+         (message "Updating bioRxiv entry %d..." updated)
+         (elfeed-summary--update-biorxiv-entry entry)))
      elfeed-db-entries)
-    ;; persist once
     (elfeed-db-save)
-    ;; refresh elfeed search
-    (when (get-buffer "*elfeed-search*")
-      (with-current-buffer "*elfeed-search*"
-        (elfeed-search-update :force)))
-    ;; refresh show buffer
-    (when (get-buffer "*elfeed-show*")
-      (with-current-buffer "*elfeed-show*"
-        (when (derived-mode-p 'elfeed-show-mode)
-          (elfeed-show-refresh))))
+    (elfeed-summary--refresh-elfeed-ui)
     (message "Processed %d bioRxiv entries (updated)" updated)))
 
 

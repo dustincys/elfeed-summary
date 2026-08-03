@@ -194,12 +194,17 @@ Returns the chosen entry or nil if aborted."
 
 ;; url operations ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
+(defun elfeed-summary--skip-http-headers ()
+  "Move point past HTTP headers in the current buffer.
+Assumes point is at the beginning of the buffer."
+  (goto-char (point-min))
+  (re-search-forward "^$")
+  (forward-char))
+
 (defun elfeed-summary--http-get-json (url)
   (with-current-buffer
       (url-retrieve-synchronously url t t 30)
-    (goto-char (point-min))
-    (re-search-forward "^$")
-    (forward-char)
+    (elfeed-summary--skip-http-headers)
     (json-parse-buffer
      :object-type 'alist
      :array-type 'list)))
@@ -207,9 +212,7 @@ Returns the chosen entry or nil if aborted."
 (defun elfeed-summary--http-get-xml (url)
   (with-current-buffer
       (url-retrieve-synchronously url t t 30)
-    (goto-char (point-min))
-    (re-search-forward "^$")
-    (forward-char)
+    (elfeed-summary--skip-http-headers)
     (libxml-parse-xml-region
      (point)
      (point-max))))
@@ -262,6 +265,18 @@ Return a time value (seconds since epoch) or nil."
       (error nil))))
 
 
+
+;; ─── UI refresh ────────────────────────────────────────────────────────────;
+
+(defun elfeed-summary--refresh-elfeed-ui ()
+  "Refresh the elfeed search and show buffers if they are visible."
+  (when (get-buffer "*elfeed-search*")
+    (with-current-buffer "*elfeed-search*"
+      (elfeed-search-update :force)))
+  (when (get-buffer "*elfeed-entry*")
+    (with-current-buffer "*elfeed-entry*"
+      (when (and (boundp 'elfeed-show-entry) elfeed-show-entry)
+        (elfeed-show-refresh)))))
 
 (provide 'elfeed-summary-utils)
 ;; Local Variables:

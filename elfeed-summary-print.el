@@ -37,34 +37,10 @@
             (journal (elfeed-summary--get-journal e))
             (score (if (fboundp 'elfeed-score-scoring-get-score-from-entry)
                        (elfeed-score-scoring-get-score-from-entry e)
-                     0))
-            )
-        (pcase output-mode
-          ("bib"
-           (when bib
-             (format "%s\n\n" bib)))
-          ("summary"
-           (when summary
-             (format "Title: %s\nSummary: %s\nAbstract: %s\nbibkey: %s\nScore: %s\n\n" title summary abstract bibkey score))
-           )
-          ("all"
-           (format "Title: %s\nJournal: %s\nDate: [%s]\nURL: %s\nSummary: %s\nAbstract: %s\nBibTeX: %s\ndoi: %s\nAuthors: %s\nScore: %s\n\n"
-                   title
-                   journal
-                   date
-                   link
-                   (if (and summary (not (string-empty-p summary)))
-                       (replace-regexp-in-string "\n" " " summary)
-                     "No summary available")
-                   abstract
-                   bib
-                   doi
-                   authors
-                   score
-                   ))
-          (_
-           (format "Unknown output-mode: %s\n" output-mode)))
-        ))))
+                     0)))
+        (elfeed-summary--format-entry-output output-mode title date link summary
+                                             journal score abstract bib doi
+                                             authors bibkey)))))
 
 (defun elfeed-summary--print-multiple-ID-summary (id-list output-mode)
   (let ((output-mode (or output-mode 'all)))
@@ -127,44 +103,11 @@
       (if (null candidates)
           (princ "No matching summaries found.\n")
         (dolist (cand candidates)
-          (let ((title (nth 0 cand))
-                (date (nth 1 cand))
-                (link (nth 2 cand))
-                (summary (nth 3 cand))
-                (journal (nth 4 cand))
-                (score (nth 5 cand))
-                (abstract (nth 6 cand))
-                (bib (nth 7 cand))
-                (doi (nth 8 cand))
-                (authors (nth 9 cand))
-                (bibkey (nth 10 cand)))
-            (pcase output-mode
-              ("bib"
-               (when bib
-                 (princ (format "%s\n\n" bib))))
-              ("summary"
-               (when summary
-                 (princ (format "Title: %s\nSummary: %s\nAbstract: %s\nbibkey: %s\nScore: %s\n\n" title summary abstract bibkey score)))
-               )
-              ("all"
-               (princ
-                (format
-                 "Title: %s\nDate: [%s]\nJournal: %s\nURL: %s\nSummary: %s\nAbstract: %s\nBibTeX: %s\ndoi: %s\nAuthors: %s\nScore: %s\n\n"
-                 title
-                 date
-                 (or journal "Unknown")
-                 link
-                 (if (and summary (not (string-empty-p summary)))
-                     (replace-regexp-in-string "\n" " " summary)
-                   "No summary available")
-                 abstract
-                 bib
-                 doi
-                 authors
-                 score)))
-              (_
-               (princ (format "Unknown output-mode: %s\n" output-mode))))
-            ))))))
+          (princ (elfeed-summary--format-entry-output
+                  output-mode
+                  (nth 0 cand) (nth 1 cand) (nth 2 cand) (nth 3 cand)
+                  (nth 4 cand) (nth 5 cand) (nth 6 cand) (nth 7 cand)
+                  (nth 8 cand) (nth 9 cand) (nth 10 cand))))))))
 
 (provide 'elfeed-summary-print)
 ;;; elfeed-summary-print.el ends here

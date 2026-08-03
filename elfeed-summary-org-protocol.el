@@ -70,14 +70,7 @@ INFO is a plist containing keys :url, :title, :summary
         (elfeed-summary-db-index-entry-async entry)
         (message "Indexing %s..." (elfeed-entry-title entry)))
       ;; Update the search view and the show buffer if they are visible.
-      (when (eq major-mode 'elfeed-search-mode)
-        (elfeed-search-update-line))
-      (let ((show-buffer (get-buffer "*elfeed-entry*")))
-        (when show-buffer
-          (with-current-buffer show-buffer
-            (when (and (boundp 'elfeed-show-entry)
-                       (equal elfeed-show-entry entry))
-              (elfeed-show-refresh)))))
+      (elfeed-summary--refresh-elfeed-ui))
       (elfeed-db-save))
     nil))
 

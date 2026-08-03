@@ -103,15 +103,7 @@ Renames PDF based on sanitized Elfeed ID."
           (elfeed-summary--elfeed-tag-1 entry 'pdf))
 
         ;; Refresh UI
-        (when (eq major-mode 'elfeed-search-mode)
-          (elfeed-search-update-line))
-
-        (let ((show-buffer (get-buffer "*elfeed-entry*")))
-          (when show-buffer
-            (with-current-buffer show-buffer
-              (when (and (boundp 'elfeed-show-entry)
-                         (equal elfeed-show-entry entry))
-                (elfeed-show-refresh)))))
+        (elfeed-summary--refresh-elfeed-ui))
 
         (elfeed-db-save)
         (message "Linked! File: %s" source-pdf)))))
