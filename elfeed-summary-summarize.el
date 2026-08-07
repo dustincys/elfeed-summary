@@ -89,23 +89,23 @@ zotra integration is attempted, and it is queued for async indexing."
                      (message "Batch fetch done!")
                      (elfeed-db-save)
                      (elfeed-summary--refresh-elfeed-ui)))
-                 (error (message "Update summary failed: %s" err)))
-             (progn
-               (ignore-errors (delete-file temp-out-file))
-               (message "Node.js failed, exit code: %d"
-                        (process-exit-status process))))))))
-    ;; Set a timeout to kill the process if it hangs
-    (let ((proc proc)
-          (temp-in-file temp-in-file)
-          (temp-out-file temp-out-file))
-      (run-at-time elfeed-summary-fetch-timeout nil
-                   (lambda ()
-                     (when (process-live-p proc)
-                       (delete-process proc)
-                       (ignore-errors (delete-file temp-in-file))
-                       (ignore-errors (delete-file temp-out-file))
-                       (message "Batch fetch timed out after %d seconds"
-                                elfeed-summary-fetch-timeout)))))))
+             (error (message "Update summary failed: %s" err)))
+           (progn
+             (ignore-errors (delete-file temp-out-file))
+             (message "Node.js failed, exit code: %d"
+                      (process-exit-status process))))))))
+  ;; Set a timeout to kill the process if it hangs
+  (let ((proc proc)
+        (temp-in-file temp-in-file)
+        (temp-out-file temp-out-file))
+    (run-at-time elfeed-summary-fetch-timeout nil
+                 (lambda ()
+                   (when (process-live-p proc)
+                     (delete-process proc)
+                     (ignore-errors (delete-file temp-in-file))
+                     (ignore-errors (delete-file temp-out-file))
+                     (message "Batch fetch timed out after %d seconds"
+                              elfeed-summary-fetch-timeout))))))
 
 (provide 'elfeed-summary-summarize)
 ;;; elfeed-summary-summarize.el ends here
