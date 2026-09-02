@@ -18,11 +18,14 @@
 (require 'elfeed)
 (require 'elfeed-goodies)
 
-(defun elfeed-goodies/show-refresh--plain ()
-  "Insert Content into Entry show buffer.
-Show enriched metadata (title, authors, institution, summary,
-bib, doi, abstract, pdf) and simplified HTML content."
-  (interactive)
+(declare-function elfeed-summary--html-to-text-simple "elfeed-summary-utils" (text))
+(declare-function elfeed-show--format-author "elfeed-show" (author))
+
+(defun elfeed-summary--render-show-entry ()
+  "Insert the enriched layout of `elfeed-show-entry' into the current buffer.
+
+Shows title, feed, authors, institution, date, DOI, tags, link,
+summary, abstract, BibTeX, PDF and simplified HTML content."
   (let* ((inhibit-read-only t)
          (entry elfeed-show-entry)
          (title (elfeed-entry-title entry))
@@ -75,6 +78,24 @@ bib, doi, abstract, pdf) and simplified HTML content."
           (insert "Content:\n" content))
       (insert (propertize "(empty)\n" 'face 'italic)))
     (goto-char (point-min))))
+
+(defun elfeed-goodies/show-refresh--plain ()
+  "Insert Content into Entry show buffer.
+Show enriched metadata (title, authors, institution, summary,
+bib, doi, abstract, pdf) and simplified HTML content."
+  (interactive)
+  (elfeed-summary--render-show-entry))
+
+;; `elfeed-goodies/show-refresh--plain' is really defined in
+;; `elfeed-goodies-show-mode.el', which is loaded lazily (autoloaded via
+;; `elfeed-goodies/setup', native-compiled, etc.).  Whichever file loads
+;; last wins for the same `defun', so a late load of that file would
+;; silently restore the original goodies renderer.  Re-assert our
+;; definition whenever that file is loaded.
+(with-eval-after-load 'elfeed-goodies-show-mode
+  (defun elfeed-goodies/show-refresh--plain ()
+    (interactive)
+    (elfeed-summary--render-show-entry)))
 
 (provide 'elfeed-summary-appearance)
 ;;; elfeed-summary-appearance.el ends here
