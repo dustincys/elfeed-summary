@@ -48,7 +48,7 @@ bib, doi, abstract, pdf) and simplified HTML content."
     (when authors
       (insert "Authors: ")
       (dolist (a authors)
-        (insert (elfeed--show-format-author a) ", "))
+        (insert (elfeed-show--format-author a) ", "))
       (delete-char -2)                 ; remove trailing comma
       (insert "\n"))
     (when institution

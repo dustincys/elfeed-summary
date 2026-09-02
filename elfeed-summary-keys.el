@@ -58,14 +58,16 @@ Set this to a key sequence before loading to customize bindings.")
 ;; ── Hook functions (named so remove-hook can find them) ────────────────
 
 (defun elfeed-summary--setup-search-keymap ()
-  "Set elfeed-summary keybindings as parent of the search-mode keymap."
-  (set-keymap-parent elfeed-summary-search-mode-map
-                     (current-local-map)))
+  "Give elfeed-summary search bindings priority in the current buffer."
+  (use-local-map
+   (make-composed-keymap
+    (list elfeed-summary-search-mode-map (current-local-map)))))
 
 (defun elfeed-summary--setup-show-keymap ()
-  "Set elfeed-summary keybindings as parent of the show-mode keymap."
-  (set-keymap-parent elfeed-summary-show-mode-map
-                     (current-local-map)))
+  "Give elfeed-summary show bindings priority in the current buffer."
+  (use-local-map
+   (make-composed-keymap
+    (list elfeed-summary-show-mode-map (current-local-map)))))
 
 ;; ── Minor mode for enabling bindings ───────────────────────────────────
 
@@ -75,6 +77,7 @@ Set this to a key sequence before loading to customize bindings.")
 When enabled, adds summary-related commands to Elfeed buffers."
   :global t
   :lighter " ES"
+  :group 'elfeed-summary
   (if elfeed-summary-mode
       (progn
         (add-hook 'elfeed-search-mode-hook

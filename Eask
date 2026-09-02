@@ -9,7 +9,7 @@
 
 (package-file "elfeed-summary.el")
 
-(script "test" "echo \"Error: no test specified\" && exit 1")
+(script "test" "emacs -batch -Q -l tests/test-elfeed-summary.el -f ert-run-tests-batch-and-exit")
 
 (source "gnu")
 

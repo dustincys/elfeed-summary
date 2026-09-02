@@ -4,7 +4,7 @@
 ;; Version: 0.1.0
 ;; Package-Requires: ((emacs "30.2") (elfeed "3.5") (elfeed-goodies "0.9") (org "9.6") (helm "3.8"))
 ;; Keywords: news, paper
-;; URL: https://github.com/yourname/elfeed-summary
+;; URL: https://github.com/dustincys/elfeed-summary
 
 ;;; Commentary:
 ;; ...
@@ -17,7 +17,8 @@
 
 (defcustom elfeed-summary--env-file "~/.env"
   "Env file for PubMed credentials."
-  :type 'file)
+  :type 'file
+  :group 'elfeed-summary)
 
 (defun elfeed-summary--load-env-file (&optional file)
   "Load environment variables from FILE."
@@ -55,22 +56,29 @@
                        value))
                 (setenv key value)))))))))
 
+(defcustom elfeed-summary-pubmed-email
+  (getenv "PUBMED_EMAIL")
+  "PubMed email address."
+  :type '(choice string (const nil))
+  :group 'elfeed-summary)
+
+(defcustom elfeed-summary-pubmed-api-key
+  (getenv "NCBI_API_KEY")
+  "NCBI API key."
+  :type '(choice string (const nil))
+  :group 'elfeed-summary)
+
 (defun elfeed-summary-initialize ()
   (elfeed-summary--load-env-file
    elfeed-summary--env-file)
+  ;; Fill PubMed credentials from the environment if not set explicitly
+  (unless elfeed-summary-pubmed-email
+    (setq elfeed-summary-pubmed-email (getenv "PUBMED_EMAIL")))
+  (unless elfeed-summary-pubmed-api-key
+    (setq elfeed-summary-pubmed-api-key (getenv "NCBI_API_KEY")))
   ;; Restore persistent summary search index
   (when (fboundp 'elfeed-summary--restore-index)
     (elfeed-summary--restore-index)))
-
-(defcustom elfeed-summary-pubmed-email
-  nil
-  "PubMed email address."
-  :type '(choice string (const nil)))
-
-(defcustom elfeed-summary-pubmed-api-key
-  nil
-  "NCBI API key."
-  :type '(choice string (const nil)))
 
 (defcustom elfeed-summary-node-fetch-script
   "/home/dustin/github/article-summarizer/src/fetch-articles.js"

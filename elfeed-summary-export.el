@@ -1,4 +1,17 @@
-;; ── LaTeX export ─────────────────────────────────────────────────────────
+;;; elfeed-summary-export.el --- LaTeX/PDF export for Elfeed entries  -*- lexical-binding: t; -*-
+
+;; Author: Yanshuo Chu <yanshuochu@qq.com>
+;; Version: 0.1.0
+;; Package-Requires: ((emacs "30.2") (elfeed "3.5"))
+;; Keywords: news, export
+;; URL: https://github.com/dustincys/elfeed-summary
+
+;;; Commentary:
+;;
+;; Export Elfeed search results to LaTeX and optionally compile them
+;; to PDF with XeLaTeX (supports CJK via `xeCJK').
+
+;;; Code:
 
 (require 'elfeed-summary-utils)
 

@@ -41,19 +41,18 @@
                   (entry))
 
 ;; ── Register the protocol ────────────────────────────────────────────
-(eval-after-load 'org-protocol
-  '(add-to-list 'org-protocol-protocol-alist
-                '("elfeed-summary"
-                  :protocol "elfeed-summary"
-                  :function elfeed-summary--capture)))
+(with-eval-after-load 'org-protocol
+  (add-to-list 'org-protocol-protocol-alist
+               '("elfeed-summary"
+                 :protocol "elfeed-summary"
+                 :function elfeed-summary--capture)))
 
 ;; ── Main capture handler ─────────────────────────────────────────────
 (defun elfeed-summary--capture (info)
   "Handle `org-protocol://elfeed-summary' requests.
 INFO is a plist containing keys :url, :title, :summary
 (as passed by `org-protocol')."
-  (let* ((url     (plist-get info :url))
-         (title   (plist-get info :title))
+  (let* ((title   (or (plist-get info :title) ""))
          (title   (replace-regexp-in-string "|.*$" "" title))
          (title   (replace-regexp-in-string " - ScienceDirect$" "" title))
          (summary (plist-get info :summary))
@@ -63,14 +62,14 @@ INFO is a plist containing keys :url, :title, :summary
       (delete-frame))
     (message "org-protocol://elfeed-summary handling: %s" title)
     (when entry
-      (elfeed-summary--save-summary entry summary)
-      (message "Saved summary into entry: %s" (elfeed-entry-title entry))
-      (when summary
+      (when (and summary (stringp summary) (not (string-empty-p summary)))
+        (elfeed-summary--save-summary entry summary)
+        (message "Saved summary into entry: %s" (elfeed-entry-title entry))
         (message "Begin indexing %s..." (elfeed-entry-title entry))
         (elfeed-summary-db-index-entry-async entry)
         (message "Indexing %s..." (elfeed-entry-title entry)))
       ;; Update the search view and the show buffer if they are visible.
-      (elfeed-summary--refresh-elfeed-ui))
+      (elfeed-summary--refresh-elfeed-ui)
       (elfeed-db-save))
     nil))
 

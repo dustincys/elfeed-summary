@@ -18,6 +18,13 @@
 
 (require 'elfeed-summary-utils)
 
+;; Defined in `elfeed-summary.el' (defcustom).  Declared here so this
+;; module byte-compiles cleanly when loaded standalone.
+(defvar elfeed-summary-pubmed-email nil
+  "PubMed email address (see `elfeed-summary-pubmed-email' in elfeed-summary.el).")
+(defvar elfeed-summary-pubmed-api-key nil
+  "NCBI API key (see `elfeed-summary-pubmed-api-key' in elfeed-summary.el).")
+
 
 (defun elfeed-summary--pubmed-build-url (base params)
   (concat

@@ -90,6 +90,7 @@ If ENTRY is nil, use current Elfeed entry."
             (error "Failed retrieving Nature page"))
           (unwind-protect
               (with-current-buffer buffer
+                (goto-char (point-min))
                 (unless (re-search-forward "\r?\n\r?\n" nil t)
                   (error "Cannot find HTTP header end"))
                 (let* ((dom (libxml-parse-html-region (point) (point-max)))
@@ -227,7 +228,7 @@ Returns t if elfeed-score is not available (conservative default)."
                  (elfeed-summary--extract-biorxiv-doi (elfeed-entry-link entry)))))
     (when doi
       (url-retrieve (format "https://api.biorxiv.org/details/biorxiv/%s" doi)
-                    (lambda (status)
+                    (lambda (_status)
                       (let ((json-object-type 'alist)
                             (json-array-type 'list)
                             (json-key-type 'symbol))
@@ -242,14 +243,19 @@ Returns t if elfeed-score is not available (conservative default)."
 
 ;; ── Auto-update hook ───────────────────────────────────────────────────
 
-(defun elfeed-summary--elfeed-auto-update-biorxiv (type entry db-entry)
+(defun elfeed-summary--elfeed-auto-update-biorxiv (type _entry db-entry)
   "Auto-update bioRxiv entries when new items arrive.
-Intended for use with `elfeed-new-entry-hook'.
+Intended for use with `elfeed-new-entry-parse-hook'.
 Only updates entries that pass the high-score threshold."
   (when (and (eq type :rss)
-             (string-match-p "biorxiv" (elfeed-feed-url (elfeed-db-get-feed (elfeed-entry-feed-id db-entry))))
+             (string-match-p "biorxiv"
+                             (or (elfeed-feed-url (elfeed-db-get-feed (elfeed-entry-feed-id db-entry)))
+                                 ""))
              (elfeed-summary--biorxiv-high-score-p db-entry))
     (run-with-idle-timer 2 nil #'elfeed-summary--update-biorxiv-entry-async db-entry)))
+
+;; Automatically enrich high-score bioRxiv entries as they arrive
+(add-hook 'elfeed-new-entry-parse-hook #'elfeed-summary--elfeed-auto-update-biorxiv)
 
 
 ;; ── Unified dispatcher ─────────────────────────────────────────────────

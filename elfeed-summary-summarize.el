@@ -28,10 +28,14 @@
 (declare-function json-read-file "json" (file))
 
 (defvar elfeed-summary-fetch-timeout)
+(defvar elfeed-summary-node-fetch-script)
 
 (defun elfeed-summary-fetch-batch-articles (entries)
   "Batch fetch summaries for ENTRIES using an external Node.js script.
 ENTRIES is a list of Elfeed entry objects.
+
+Interactively, ENTRIES are the marked entries, the active-region
+entries, or the entry at point in the current Elfeed buffer.
 
 The script (see `elfeed-summary-node-fetch-script') is called with two
 temporary files: one containing a URL per line, the other to receive a
@@ -39,6 +43,12 @@ JSON mapping of URL → summary.
 
 After the process finishes, each entry is tagged, its summary is saved,
 zotra integration is attempted, and it is queued for async indexing."
+  (interactive
+   (list (cond ((derived-mode-p 'elfeed-search-mode)
+                (elfeed-search-selected))
+               ((derived-mode-p 'elfeed-show-mode)
+                (list elfeed-show-entry))
+               (t (error "Not in an Elfeed buffer")))))
   (let* ((temp-in-file (make-temp-file "elfeed-urls-"))
          (temp-out-file (make-temp-file "elfeed-results-"))
          (proc (start-process "elfeed-fetch-batch" nil
@@ -88,16 +98,13 @@ zotra integration is attempted, and it is queued for async indexing."
                      (ignore-errors (delete-file temp-out-file))
                      (message "Batch fetch done!")
                      (elfeed-db-save)
-                     (elfeed-summary--refresh-elfeed-ui)))
-             (error (message "Update summary failed: %s" err)))
-           (progn
-             (ignore-errors (delete-file temp-out-file))
-             (message "Node.js failed, exit code: %d"
-                      (process-exit-status process))))))))
-  ;; Set a timeout to kill the process if it hangs
-  (let ((proc proc)
-        (temp-in-file temp-in-file)
-        (temp-out-file temp-out-file))
+                     (elfeed-summary--refresh-elfeed-ui))
+                 (error (message "Update summary failed: %s" err)))
+             (progn
+               (ignore-errors (delete-file temp-out-file))
+               (message "Node.js failed, exit code: %d"
+                        (process-exit-status process))))))))
+    ;; Set a timeout to kill the process if it hangs
     (run-at-time elfeed-summary-fetch-timeout nil
                  (lambda ()
                    (when (process-live-p proc)
