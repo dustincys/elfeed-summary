@@ -79,23 +79,30 @@ summary, abstract, BibTeX, PDF and simplified HTML content."
       (insert (propertize "(empty)\n" 'face 'italic)))
     (goto-char (point-min))))
 
-(defun elfeed-goodies/show-refresh--plain ()
-  "Insert Content into Entry show buffer.
-Show enriched metadata (title, authors, institution, summary,
-bib, doi, abstract, pdf) and simplified HTML content."
-  (interactive)
-  (elfeed-summary--render-show-entry))
+(defun elfeed-summary--reassert-show-refresh-override ()
+  "Make `elfeed-goodies/show-refresh--plain' call our renderer.
+Called at load time and again after every (re)load of the files that
+define the original function."
+  (defalias 'elfeed-goodies/show-refresh--plain
+    'elfeed-summary--render-show-entry))
 
 ;; `elfeed-goodies/show-refresh--plain' is really defined in
-;; `elfeed-goodies-show-mode.el', which is loaded lazily (autoloaded via
-;; `elfeed-goodies/setup', native-compiled, etc.).  Whichever file loads
-;; last wins for the same `defun', so a late load of that file would
-;; silently restore the original goodies renderer.  Re-assert our
-;; definition whenever that file is loaded.
+;; `elfeed-goodies-show-mode.el' (which `elfeed-goodies.el' requires).
+;; That file is loaded lazily - autoloaded via `elfeed-goodies/setup',
+;; native-compiled .eln loaded on demand, package refreshes, etc. - and
+;; whichever file loads last wins for the same `defun', so any such load
+;; after ours would silently restore the original renderer.
+;;
+;; Re-assert our definition after EVERY load of the defining file and of
+;; the main `elfeed-goodies' package file that pulls it in.  Handlers
+;; registered with `with-eval-after-load' stay active and run on every
+;; later load, so the override is re-installed no matter how often or in
+;; what order those files are loaded.
+(elfeed-summary--reassert-show-refresh-override)
 (with-eval-after-load 'elfeed-goodies-show-mode
-  (defun elfeed-goodies/show-refresh--plain ()
-    (interactive)
-    (elfeed-summary--render-show-entry)))
+  (elfeed-summary--reassert-show-refresh-override))
+(with-eval-after-load 'elfeed-goodies
+  (elfeed-summary--reassert-show-refresh-override))
 
 (provide 'elfeed-summary-appearance)
 ;;; elfeed-summary-appearance.el ends here
