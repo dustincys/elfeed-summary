@@ -79,12 +79,28 @@ summary, abstract, BibTeX, PDF and simplified HTML content."
       (insert (propertize "(empty)\n" 'face 'italic)))
     (goto-char (point-min))))
 
-(defun elfeed-summary--reassert-show-refresh-override ()
-  "Make `elfeed-goodies/show-refresh--plain' call our renderer.
-Called at load time and again after every (re)load of the files that
-define the original function."
+(defun elfeed-summary--install-show-refresh-override ()
+  "Make elfeed-summary's layout the active Elfeed entry renderer.
+
+Three layers, because the original renderer can come back through any
+of them:
+- the function symbol `elfeed-goodies/show-refresh--plain' is redefined
+  by `elfeed-goodies-show-mode.el' whenever that file loads;
+- `elfeed-show-refresh-function' (the variable `elfeed-show-refresh'
+  actually funcalls) is reset by `elfeed-goodies/setup' whenever it
+  runs;
+- `elfeed-goodies/setup' itself may be autoloaded and run after us."
+  ;; symbol level
   (defalias 'elfeed-goodies/show-refresh--plain
-    'elfeed-summary--render-show-entry))
+    'elfeed-summary--render-show-entry)
+  ;; variable level
+  (when (boundp 'elfeed-show-refresh-function)
+    (setq elfeed-show-refresh-function #'elfeed-summary--render-show-entry))
+  ;; setup level: guard against a later `elfeed-goodies/setup' run
+  (unless (advice-member-p #'elfeed-summary--install-show-refresh-override
+                           'elfeed-goodies/setup)
+    (advice-add 'elfeed-goodies/setup :after
+                #'elfeed-summary--install-show-refresh-override)))
 
 ;; `elfeed-goodies/show-refresh--plain' is really defined in
 ;; `elfeed-goodies-show-mode.el' (which `elfeed-goodies.el' requires).
@@ -98,11 +114,11 @@ define the original function."
 ;; registered with `with-eval-after-load' stay active and run on every
 ;; later load, so the override is re-installed no matter how often or in
 ;; what order those files are loaded.
-(elfeed-summary--reassert-show-refresh-override)
+(elfeed-summary--install-show-refresh-override)
 (with-eval-after-load 'elfeed-goodies-show-mode
-  (elfeed-summary--reassert-show-refresh-override))
+  (elfeed-summary--install-show-refresh-override))
 (with-eval-after-load 'elfeed-goodies
-  (elfeed-summary--reassert-show-refresh-override))
+  (elfeed-summary--install-show-refresh-override))
 
 (provide 'elfeed-summary-appearance)
 ;;; elfeed-summary-appearance.el ends here
