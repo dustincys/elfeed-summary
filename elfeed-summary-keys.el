@@ -19,13 +19,16 @@
 
 (require 'elfeed)
 
-(declare-function elfeed-summary--elfeed-fuzzy-search-summaries "elfeed-summary-search")
-(declare-function elfeed-summary--export-search-to-pdf "elfeed-summary-export")
-(declare-function elfeed-summary--export-search-to-tex "elfeed-summary-export")
 (declare-function elfeed-summary--update-entry-info "elfeed-summary-update-entry")
-(declare-function elfeed-summary-fetch-batch-articles "elfeed-summary-summarize")
-(declare-function elfeed-summary--zotra-integrate-entry-from-zotero "elfeed-summary-zotra")
-(declare-function elfeed-summary--search-entries "elfeed-summary-utils")
+(declare-function elfeed-summary-toggle-to-summarize "elfeed-summary-commands")
+(declare-function elfeed-summary-toggle-flagged "elfeed-summary-commands")
+(declare-function elfeed-summary-toggle-irrelevant-flagged "elfeed-summary-commands")
+(declare-function elfeed-summary-toggle-data "elfeed-summary-commands")
+(declare-function elfeed-summary-copy-summary "elfeed-summary-commands")
+(declare-function elfeed-summary-download-attachment "elfeed-summary-commands")
+(declare-function elfeed-summary-download-attachment-from-zotero "elfeed-summary-commands")
+(declare-function elfeed-summary-open-attachment "elfeed-summary-commands")
+(declare-function elfeed-summary-edit-summary "elfeed-summary-commands")
 
 
 (defvar elfeed-summary-keymap-prefix nil
@@ -33,15 +36,20 @@
 Set this to a key sequence before loading to customize bindings.")
 
 ;; ── Search mode bindings ───────────────────────────────────────────────
+;; These match the keybindings of the former `my-feed' Spacemacs layer
+;; one-to-one.
 
 (defvar elfeed-summary-search-mode-map
   (let ((map (make-sparse-keymap)))
-    (define-key map (kbd "s") #'elfeed-summary--elfeed-fuzzy-search-summaries)
-    (define-key map (kbd "e") #'elfeed-summary--export-search-to-pdf)
-    (define-key map (kbd "E") #'elfeed-summary--export-search-to-tex)
-    (define-key map (kbd "u") #'elfeed-summary--update-entry-info)
-    (define-key map (kbd "A") #'elfeed-summary-fetch-batch-articles)
-    (define-key map (kbd "z") #'elfeed-summary--zotra-integrate-entry-from-zotero)
+    (define-key map (kbd "t") #'elfeed-summary-toggle-to-summarize)
+    (define-key map (kbd "f") #'elfeed-summary-toggle-flagged)
+    (define-key map (kbd "F") #'elfeed-summary-toggle-irrelevant-flagged)
+    (define-key map (kbd "d") #'elfeed-summary-toggle-data)
+    (define-key map (kbd "Y") #'elfeed-summary-copy-summary)
+    (define-key map (kbd "D") #'elfeed-summary-download-attachment)
+    (define-key map (kbd "Z") #'elfeed-summary-download-attachment-from-zotero)
+    (define-key map (kbd "a") #'elfeed-summary-open-attachment)
+    (define-key map (kbd "U") #'elfeed-summary--update-entry-info)
     map)
   "Keymap for elfeed-summary commands in `elfeed-search-mode'.")
 
@@ -49,9 +57,12 @@ Set this to a key sequence before loading to customize bindings.")
 
 (defvar elfeed-summary-show-mode-map
   (let ((map (make-sparse-keymap)))
-    (define-key map (kbd "u") #'elfeed-summary--update-entry-info)
-    (define-key map (kbd "A") #'elfeed-summary-fetch-batch-articles)
-    (define-key map (kbd "z") #'elfeed-summary--zotra-integrate-entry-from-zotero)
+    (define-key map (kbd "Y") #'elfeed-summary-copy-summary)
+    (define-key map (kbd "D") #'elfeed-summary-download-attachment)
+    (define-key map (kbd "Z") #'elfeed-summary-download-attachment-from-zotero)
+    (define-key map (kbd "a") #'elfeed-summary-open-attachment)
+    (define-key map (kbd "e") #'elfeed-summary-edit-summary)
+    (define-key map (kbd "U") #'elfeed-summary--update-entry-info)
     map)
   "Keymap for elfeed-summary commands in `elfeed-show-mode'.")
 

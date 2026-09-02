@@ -13,7 +13,8 @@ An Emacs package that extends [Elfeed](https://github.com/skeeto/elfeed) with AI
 - **Fuzzy Summary Search** — `completing-read`-based search across all entries' AI-generated summaries.
 - **Enhanced Entry Display** — Overrides elfeed-goodies' display to show enriched metadata (authors, institutions, summary, BibTeX, DOI, abstract, PDF path).
 - **Terminal Output** — Print entry metadata in `all`/`summary`/`bib` modes for consumption by external tools.
-- **Custom Keybindings** — Minor mode providing `s` (search), `e`/`E` (export), `u` (update entry), `A` (AI summarize), `z` (Zotero integrate).
+- **Auto-summarization** — After every feed update, the highest-scoring eligible entries of the last 6 months are AI-summarized automatically (requires `elfeed-score`).
+- **Custom Keybindings** — Minor mode whose single-letter bindings are identical to the former Spacemacs private layer `my-feed`.
 
 ## Installation
 
@@ -84,14 +85,25 @@ PUBMED_API_KEY=your-api-key
 
 ## Keybindings
 
-| Key   | Mode       | Command                                    |
-|-------|------------|--------------------------------------------|
-| `s`   | Search     | Fuzzy search summaries                     |
-| `e`   | Search     | Export results to PDF                      |
-| `E`   | Search     | Export results to TeX                      |
-| `u`   | Both       | Update entry info from PubMed              |
-| `A`   | Both       | Batch AI summarize entries                 |
-| `z`   | Both       | Integrate entry with Zotero                |
+The bindings are identical to the former Spacemacs private layer
+`my-feed` and are installed by `elfeed-summary-mode`.
+
+| Key   | Mode       | Command                                        |
+|-------|------------|------------------------------------------------|
+| `t`   | Search     | Toggle `to-summarize` tag                      |
+| `f`   | Search     | Toggle `flagged` tag                           |
+| `F`   | Search     | Toggle `irrelevant-flagged` tag                |
+| `d`   | Search     | Toggle `data` tag                              |
+| `Y`   | Both       | Copy summary block to kill ring                |
+| `D`   | Both       | Download BibTeX/PDF via ZotRA                  |
+| `Z`   | Both       | Link Zotero PDF/BibTeX attachment              |
+| `a`   | Both       | Open PDF attachment (e.g. okular)              |
+| `e`   | Show       | Edit entry summary                             |
+| `U`   | Both       | Update entry info (PubMed/Nature/Science/bioRxiv) |
+
+All other commands (batch AI summarize, TeX/PDF export of the visible
+results, org-protocol capture, fuzzy summary search, ...) stay
+available as `M-x elfeed-summary-*` commands.
 
 ## Structure
 
@@ -105,6 +117,7 @@ elfeed-summary-export.el       — LaTeX/PDF export engine
 elfeed-summary-search.el       — Fuzzy search across AI summaries
 elfeed-summary-print.el        — Terminal output for external tool consumption
 elfeed-summary-operations.el   — Cross-module operations (indexing, Zotra)
+elfeed-summary-commands.el     — Interactive commands (tag toggles, copy/edit summary, attachments)
 elfeed-summary-keys.el         — Keybindings and elfeed-summary-mode minor mode
 elfeed-summary-zotero.el       — Zotero local API integration
 elfeed-summary-zotra.el        — Zotra integration helpers
@@ -115,12 +128,16 @@ elfeed-summary-org-protocol.el — Org protocol integration
 ## Usage Flow
 
 1. **Setup feeds** in Elfeed — add RSS feeds for journals, arXiv categories, or bioRxiv.
-2. **Tag entries** with `to-summarize` on the ones you want processed.
-3. Press **`A`** in the Elfeed search buffer to batch-fetch AI summaries.
-4. Press **`u`** on an entry to enrich it with PubMed metadata (authors, abstract, DOI, BibTeX).
-5. Press **`z`** to link a Zotero attachment and BibTeX.
-6. Press **`s`** to fuzzy-search your summaries.
-7. Press **`e`** or **`E`** to export visible results to PDF or TeX.
+2. High-score entries are summarized automatically after each feed
+   update; to force entries, **tag** them `to-summarize` (press `t` in
+   the search buffer).
+3. Press **`U`** on an entry to enrich it with PubMed/Nature/Science/bioRxiv metadata.
+4. Press **`D`** to fetch BibTeX/PDF via ZotRA, or **`Z`** to link a
+   Zotero attachment; press **`a`** to open the PDF.
+5. Press **`Y`** to copy a formatted summary block, **`e`** (show
+   buffer) to edit a summary.
+6. Fuzzy-search your summaries with `M-x elfeed-summary--elfeed-fuzzy-search-summaries`
+   (Spacemacs: `SPC a r s`), export results with `M-x elfeed-summary--export-search-to-pdf`.
 
 ## License
 

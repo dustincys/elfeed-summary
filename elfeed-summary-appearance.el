@@ -21,7 +21,10 @@
 (defun elfeed-goodies/show-refresh--plain ()
   "Insert Content into Entry show buffer.
 Show enriched metadata (title, authors, institution, summary,
-bib, doi, abstract, pdf) and simplified HTML content."
+bib, doi, abstract, pdf) and simplified HTML content.
+
+The layout mirrors the former Spacemacs private layer `my-feed'
+so that switching to `elfeed-summary' does not change the display."
   (interactive)
   (let* ((inhibit-read-only t)
          (entry elfeed-show-entry)
@@ -36,43 +39,47 @@ bib, doi, abstract, pdf) and simplified HTML content."
          (abstract (elfeed-meta entry :abstract))
          (pdf (elfeed-meta entry :pdf))
          (tags (elfeed-entry-tags entry))
+         (tagsstr (mapconcat #'symbol-name tags ", "))
          (content (elfeed-deref (elfeed-entry-content entry)))
          (content-type (elfeed-entry-content-type entry))
          (feed (elfeed-entry-feed entry))
          (feed-title (elfeed-feed-title feed)))
     (erase-buffer)
     (when title
-      (insert (format "TITLE: %s\n\n" (propertize title 'face 'bold))))
+      (insert (format "TITLE: %s\n\n" title)))
     (when feed-title
-      (insert (format "Feed: %s\n" feed-title)))
-    (when authors
-      (insert "Authors: ")
-      (dolist (a authors)
-        (insert (elfeed-show--format-author a) ", "))
-      (delete-char -2)                 ; remove trailing comma
-      (insert "\n"))
-    (when institution
-      (insert (format "Institution: %s\n" institution)))
+      (insert (format "%s\n" feed-title)))
+    (when elfeed-show-author
+      (when authors
+        (insert "Authors: ")
+        (dolist (a authors)
+          (insert (format "%s, " (elfeed-show--format-author a))))
+        (insert "\n")
+        (insert (format "Institution: %s" institution))
+        (insert "\n")))
     (when date
-      (insert (format "Date: %s\n" (format-time-string "%Y-%m-%d" date))))
+      (insert (format "Date: %s\n"
+                      (format-time-string "%Y-%m-%d" date))))
     (when doi
       (insert (format "DOI: %s\n" doi)))
     (when tags
-      (insert (format "Tags: %s\n" (mapconcat #'symbol-name tags ", "))))
+      (insert (format "Tag: %s\n" tagsstr)))
     (when link
       (insert (format "Link: %s\n" link)))
     (when summary
-      (insert (format "\nSUMMARY:\n%s\n" summary)))
-    (when abstract
-      (insert (format "\nABSTRACT:\n%s\n" abstract)))
+      (insert (format "\n\n%s\n\n" summary)))
     (when bib
-      (insert (format "\nBIBTEX:\n%s\n" bib)))
+      (insert (format "BiBTeX:\n\n%s\n\n" bib)))
     (when pdf
-      (insert (format "\nPDF:\n%s\n" pdf)))
+      (insert (format "PDF:\n\n%s\n\n" pdf)))
+    (when abstract
+      (insert (format "Abstract:\n\n%s\n\n" abstract)))
     (if content
         (if (eq content-type 'html)
-            (insert "Content:\n" (elfeed-summary--html-to-text-simple content))
-          (insert "Content:\n" content))
+            (progn
+              (insert "Content: ")
+              (insert (elfeed-summary--html-to-text-simple content)))
+          (insert content))
       (insert (propertize "(empty)\n" 'face 'italic)))
     (goto-char (point-min))))
 

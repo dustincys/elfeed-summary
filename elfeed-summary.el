@@ -109,6 +109,7 @@ and an output file, writing a JSON object mapping URL → summary."
 (require 'elfeed-summary-search)
 (require 'elfeed-summary-print)
 (require 'elfeed-summary-operations)
+(require 'elfeed-summary-commands)
 (require 'elfeed-summary-keys)
 
 ;; Optional integrations (load gracefully)
@@ -116,6 +117,25 @@ and an output file, writing a JSON object mapping URL → summary."
 (require 'elfeed-summary-zotero nil t)
 (require 'elfeed-summary-zotra nil t)
 (require 'elfeed-summary-org-protocol nil t)
+
+;; ── Compatibility aliases ───────────────────────────────────────────────
+;; The `my-org' layer (and possibly other private layers) still call the
+;; old `my-feed/' names.  Keep them working while `my-feed' is retired.
+
+(defalias 'my-feed/helm-elfeed-select-entry
+  #'elfeed-summary--select-entry)
+(make-obsolete 'my-feed/helm-elfeed-select-entry
+               "use `elfeed-summary--select-entry'" "0.2.0")
+
+(defalias 'my-feed/elfeed-save-summary
+  #'elfeed-summary--save-summary)
+(make-obsolete 'my-feed/elfeed-save-summary
+               "use `elfeed-summary--save-summary'" "0.2.0")
+
+(defalias 'my-feed/get-current-entry
+  #'elfeed-summary--get-current-entry)
+(make-obsolete 'my-feed/get-current-entry
+               "use `elfeed-summary--get-current-entry'" "0.2.0")
 
 (provide 'elfeed-summary)
 ;;; elfeed-summary.el ends here

@@ -13,7 +13,8 @@
 - **模糊摘要搜索** — 基于 `completing-read` 在所有条目的 AI 摘要中进行搜索。
 - **增强条目显示** — 覆盖 elfeed-goodies 的显示，展示丰富元数据（作者、机构、摘要、BibTeX、DOI、PDF 路径）。
 - **终端输出** — 以 `all`/`summary`/`bib` 模式打印条目元数据，供外部工具使用。
-- **自定义快捷键** — 提供 minor mode，包含 `s`（搜索）、`e`/`E`（导出）、`u`（更新条目）、`A`（AI 摘要）、`z`（Zotero 集成）。
+- **自动摘要** — 每次更新订阅后，自动对近 6 个月内得分最高的合格条目做 AI 摘要（需要 `elfeed-score`）。
+- **自定义快捷键** — minor mode 的按键与原 Spacemacs 私有层 `my-feed` 完全一致。
 
 ## 安装
 
@@ -84,14 +85,21 @@ PUBMED_API_KEY=your-api-key
 
 ## 快捷键
 
-| 按键  | 模式       | 功能                  |
-|------|-----------|----------------------|
-| `s`  | Search    | 模糊搜索摘要            |
-| `e`  | Search    | 导出结果为 PDF         |
-| `E`  | Search    | 导出结果为 TeX         |
-| `u`  | 两者       | 从 PubMed 更新条目信息  |
-| `A`  | 两者       | 批量 AI 摘要条目       |
-| `z`  | 两者       | 与 Zotero 集成条目     |
+| 按键  | 模式       | 功能                        |
+|------|-----------|----------------------------|
+| `t`  | Search    | 切换 `to-summarize` 标签    |
+| `f`  | Search    | 切换 `flagged` 标签         |
+| `F`  | Search    | 切换 `irrelevant-flagged` 标签 |
+| `d`  | Search    | 切换 `data` 标签            |
+| `Y`  | 两者       | 复制条目摘要块到剪贴板       |
+| `D`  | 两者       | 通过 ZotRA 下载 BibTeX/PDF  |
+| `Z`  | 两者       | 关联 Zotero PDF/BibTeX 附件 |
+| `a`  | 两者       | 打开 PDF 附件（如 okular）  |
+| `e`  | Show      | 编辑条目摘要                |
+| `U`  | 两者       | 更新条目信息（PubMed/Nature/Science/bioRxiv）|
+
+其余命令（批量 AI 摘要、可见结果导出 TeX/PDF、org-protocol 捕获、摘要模糊搜索等）
+仍可通过 `M-x elfeed-summary-*` 调用。
 
 ## 项目结构
 
@@ -105,6 +113,7 @@ elfeed-summary-export.el       — LaTeX/PDF 导出引擎
 elfeed-summary-search.el       — AI 摘要模糊搜索
 elfeed-summary-print.el        — 供外部工具使用的终端输出
 elfeed-summary-operations.el   — 跨模块操作（索引、Zotra）
+elfeed-summary-commands.el     — 交互命令（标签切换、复制/编辑摘要、附件）
 elfeed-summary-keys.el         — 快捷键与 elfeed-summary-mode minor mode
 elfeed-summary-zotero.el       — Zotero 本地 API 集成
 elfeed-summary-zotra.el        — Zotra 集成辅助
@@ -115,12 +124,15 @@ elfeed-summary-org-protocol.el — Org protocol 集成
 ## 使用流程
 
 1. 在 Elfeed 中**配置 RSS 源** — 添加期刊、arXiv 分类或 bioRxiv 的 RSS。
-2. 将需要处理的条目**标记** `to-summarize`。
-3. 在 Elfeed 搜索缓冲区按 **`A`** 批量获取 AI 摘要。
-4. 在条目上按 **`u`** 从 PubMed 丰富元数据（作者、摘要、DOI、BibTeX）。
-5. 按 **`z`** 关联 Zotero 附件和 BibTeX。
-6. 按 **`s`** 对摘要进行模糊搜索。
-7. 按 **`e`** 或 **`E`** 将可见结果导出为 PDF 或 TeX。
+2. 高分条目在每次订阅更新后会自动摘要；也可以按 **`t`** 手动给条目打上
+   `to-summarize` 标签强制处理。
+3. 在条目上按 **`U`** 丰富元数据（PubMed/Nature/Science/bioRxiv）。
+4. 按 **`D`** 通过 ZotRA 获取 BibTeX/PDF，或按 **`Z`** 关联 Zotero 附件；
+   按 **`a`** 打开 PDF。
+5. 按 **`Y`** 复制格式化摘要块，在 show 缓冲按 **`e`** 编辑摘要。
+6. 用 `M-x elfeed-summary--elfeed-fuzzy-search-summaries`（Spacemacs:
+   `SPC a r s`）模糊搜索摘要；用 `M-x elfeed-summary--export-search-to-pdf`
+   导出结果。
 
 ## 许可证
 
