@@ -20,6 +20,37 @@
 
 ;; ── Single entry printing ──────────────────────────────────────────────
 
+(defun elfeed-summary--format-entry-output (output-mode title date link summary
+                                                        journal score abstract bib
+                                                        doi authors bibkey)
+  "Format one entry's metadata for terminal output.
+
+OUTPUT-MODE is one of \"all\", \"summary\" or \"bib\"."
+  (pcase output-mode
+    ("bib"
+     (when bib
+       (format "%s\n\n" bib)))
+    ("summary"
+     (when summary
+       (format "Title: %s\nSummary: %s\nAbstract: %s\nbibkey: %s\nScore: %s\n\n"
+               title summary abstract bibkey score)))
+    ("all"
+     (format "Title: %s\nDate: [%s]\nJournal: %s\nURL: %s\nSummary: %s\nAbstract: %s\nBibTeX: %s\ndoi: %s\nAuthors: %s\nScore: %s\n\n"
+             title
+             date
+             (or journal "Unknown")
+             link
+             (if (and summary (not (string-empty-p summary)))
+                 (replace-regexp-in-string "\n" " " summary)
+               "No summary available")
+             abstract
+             bib
+             doi
+             authors
+             score))
+    (_
+     (format "Unknown output-mode: %s\n" output-mode))))
+
 (defun elfeed-summary--print-ID-summary (entry-id &optional output-mode)
   (let ((e (elfeed-db-get-entry entry-id)))
     (if (not e)

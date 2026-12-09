@@ -18,11 +18,14 @@
 (require 'elfeed)
 (require 'elfeed-goodies)
 
-(defun elfeed-goodies/show-refresh--plain ()
-  "Insert Content into Entry show buffer.
-Show enriched metadata (title, authors, institution, summary,
-bib, doi, abstract, pdf) and simplified HTML content."
-  (interactive)
+(declare-function elfeed-summary--html-to-text-simple "elfeed-summary-utils" (text))
+(declare-function elfeed-show--format-author "elfeed-show" (author))
+
+(defun elfeed-summary--render-show-entry ()
+  "Insert the enriched layout of `elfeed-show-entry' into the current buffer.
+
+Shows title, feed, authors, institution, date, DOI, tags, link,
+summary, abstract, BibTeX, PDF and simplified HTML content."
   (let* ((inhibit-read-only t)
          (entry elfeed-show-entry)
          (title (elfeed-entry-title entry))
@@ -48,7 +51,7 @@ bib, doi, abstract, pdf) and simplified HTML content."
     (when authors
       (insert "Authors: ")
       (dolist (a authors)
-        (insert (elfeed--show-format-author a) ", "))
+        (insert (elfeed-show--format-author a) ", "))
       (delete-char -2)                 ; remove trailing comma
       (insert "\n"))
     (when institution
@@ -75,6 +78,47 @@ bib, doi, abstract, pdf) and simplified HTML content."
           (insert "Content:\n" content))
       (insert (propertize "(empty)\n" 'face 'italic)))
     (goto-char (point-min))))
+
+(defun elfeed-summary--install-show-refresh-override ()
+  "Make elfeed-summary's layout the active Elfeed entry renderer.
+
+Three layers, because the original renderer can come back through any
+of them:
+- the function symbol `elfeed-goodies/show-refresh--plain' is redefined
+  by `elfeed-goodies-show-mode.el' whenever that file loads;
+- `elfeed-show-refresh-function' (the variable `elfeed-show-refresh'
+  actually funcalls) is reset by `elfeed-goodies/setup' whenever it
+  runs;
+- `elfeed-goodies/setup' itself may be autoloaded and run after us."
+  ;; symbol level
+  (defalias 'elfeed-goodies/show-refresh--plain
+    'elfeed-summary--render-show-entry)
+  ;; variable level
+  (when (boundp 'elfeed-show-refresh-function)
+    (setq elfeed-show-refresh-function #'elfeed-summary--render-show-entry))
+  ;; setup level: guard against a later `elfeed-goodies/setup' run
+  (unless (advice-member-p #'elfeed-summary--install-show-refresh-override
+                           'elfeed-goodies/setup)
+    (advice-add 'elfeed-goodies/setup :after
+                #'elfeed-summary--install-show-refresh-override)))
+
+;; `elfeed-goodies/show-refresh--plain' is really defined in
+;; `elfeed-goodies-show-mode.el' (which `elfeed-goodies.el' requires).
+;; That file is loaded lazily - autoloaded via `elfeed-goodies/setup',
+;; native-compiled .eln loaded on demand, package refreshes, etc. - and
+;; whichever file loads last wins for the same `defun', so any such load
+;; after ours would silently restore the original renderer.
+;;
+;; Re-assert our definition after EVERY load of the defining file and of
+;; the main `elfeed-goodies' package file that pulls it in.  Handlers
+;; registered with `with-eval-after-load' stay active and run on every
+;; later load, so the override is re-installed no matter how often or in
+;; what order those files are loaded.
+(elfeed-summary--install-show-refresh-override)
+(with-eval-after-load 'elfeed-goodies-show-mode
+  (elfeed-summary--install-show-refresh-override))
+(with-eval-after-load 'elfeed-goodies
+  (elfeed-summary--install-show-refresh-override))
 
 (provide 'elfeed-summary-appearance)
 ;;; elfeed-summary-appearance.el ends here

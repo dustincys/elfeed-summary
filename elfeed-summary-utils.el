@@ -105,13 +105,11 @@ Returns the chosen entry or nil if aborted."
 
 (defun elfeed-summary--elfeed-tag-1 (entry tag)
   "Add TAG to ENTRY without triggering a full DB save."
-  (elfeed-entry-set-tags
-   entry (cl-pushnew tag (elfeed-entry-tags entry) :test #'equal)))
+  (elfeed-tag entry tag))
 
 (defun elfeed-summary--elfeed-untag-1 (entry tag)
   "Remove TAG from ENTRY without triggering a full DB save."
-  (elfeed-entry-set-tags
-   entry (remove tag (elfeed-entry-tags entry))))
+  (elfeed-untag entry tag))
 
 
 (defun elfeed-summary--save-summary (entry text)

@@ -21,35 +21,61 @@
 
 (require 'elfeed)
 (require 'elfeed-summary-utils)
+(require 'bibtex)
 
 (declare-function zotra-add-entry "zotra" (url))
 (declare-function zotra-after-get-bibtex-entry-hook "zotra")
 (declare-function elfeed-summary--zotero-helm-return-data "elfeed-summary-zotero" (&optional default-input))
-(declare-function bibtex-completion-bibliography "bibtex-completion")
 
+(defvar bibtex-completion-bibliography nil
+  "Path (or list of paths) to the user's BibTeX file(s).
+Defined by the `bibtex-completion' package; declared here so this
+module byte-compiles without it installed.")
 
 (defvar zotra-after-get-bibtex-entry-hook nil
   "Hook run after Zotra fetches a BibTeX entry.")
 
+(defvar elfeed-summary--current-elfeed-entry nil
+  "Holds the Elfeed entry while ZotRA creates a bibtex entry.")
 
 (defun elfeed-summary--write-bibtex-for-current-entry ()
   "Write BibTeX for the current Elfeed entry.
 Intended for use as a hook in `zotra-after-get-bibtex-entry-hook'."
-  (when (bound-and-true-p my-feed--current-elfeed-entry)
-    (let ((entry my-feed--current-elfeed-entry)
-          (bibtex-str (buffer-string)))
-      (when bibtex-str
-        (elfeed-meta--put entry :bib bibtex-str)
-        (elfeed-summary--elfeed-tag-1 entry 'bib)
-        (message "BibTeX saved for: %s" (elfeed-entry-title entry))))))
+  (when (bound-and-true-p elfeed-summary--current-elfeed-entry)
+    (save-excursion
+      (bibtex-beginning-of-entry)
+      (let* ((entry (bibtex-parse-entry t))
+             (key (cdr (assoc "=key=" entry)))
+             (abstract (cdr (assoc "abstract" entry)))
+             (doi (cdr (assoc "doi" entry)))
+             (beg (save-excursion
+                    (bibtex-beginning-of-entry)
+                    (point)))
+             (end (save-excursion
+                    (bibtex-end-of-entry)
+                    (point)))
+             (full-bibtex (buffer-substring-no-properties beg end)))
+        (let ((target elfeed-summary--current-elfeed-entry))
+          (when key
+            (elfeed-meta--put target :bibkey key))
+          (when full-bibtex
+            (elfeed-meta--put target :bib full-bibtex)
+            (elfeed-summary--elfeed-tag-1 target 'bib))
+          (when abstract
+            (elfeed-meta--put target :abstract abstract))
+          (when doi
+            (elfeed-meta--put target :doi doi))
+          (message "BibTeX saved for: %s" (elfeed-entry-title target)))))))
 
 
-(defun elfeed-summary--zotra-integrate-entry (entry)
-  "Create BibTeX, download PDF, update BibTeX item, and attach metadata to Elfeed ENTRY.
+(defun elfeed-summary--zotra-integrate-entry (&optional entry)
+  "Create BibTeX, download PDF, and attach metadata to Elfeed ENTRY.
+If ENTRY is nil, use the current Elfeed entry.
 This is the main entry point called from `elfeed-summary-operations'."
   (interactive)
+  (setq entry (or entry (elfeed-summary--get-current-entry)))
   (if (fboundp 'zotra-add-entry)
-      (let* ((my-feed--current-elfeed-entry entry)
+      (let* ((elfeed-summary--current-elfeed-entry entry)
              (zotra-after-get-bibtex-entry-hook
               (append zotra-after-get-bibtex-entry-hook
                       '(elfeed-summary--write-bibtex-for-current-entry))))
@@ -62,7 +88,7 @@ This is the main entry point called from `elfeed-summary-operations'."
 (defun elfeed-summary--zotra-integrate-entry-from-zotero (entry)
   "Link Zotero PDF/BibTeX to Elfeed Entry.
 Renames PDF based on sanitized Elfeed ID."
-  (interactive (list (or elfeed-show-entry (elfeed-search-selected-entry))))
+  (interactive (list (elfeed-summary--get-current-entry)))
   (unless entry (error "No Elfeed entry selected"))
 
   (let* ((title (elfeed-entry-title entry))
@@ -77,7 +103,6 @@ Renames PDF based on sanitized Elfeed ID."
 
       (let* ((bibtex-str (car selection))
              (source-pdf (cdr selection))
-             (elfeed-id (elfeed-entry-id entry))
 
              ;; Extract BibTeX Key
              (bib-key (if (string-match "@[^\\{]+\{\\([^,]+\\)," bibtex-str)
@@ -103,8 +128,7 @@ Renames PDF based on sanitized Elfeed ID."
           (elfeed-summary--elfeed-tag-1 entry 'pdf))
 
         ;; Refresh UI
-        (elfeed-summary--refresh-elfeed-ui))
-
+        (elfeed-summary--refresh-elfeed-ui)
         (elfeed-db-save)
         (message "Linked! File: %s" source-pdf)))))
 

@@ -90,6 +90,7 @@ If ENTRY is nil, use current Elfeed entry."
             (error "Failed retrieving Nature page"))
           (unwind-protect
               (with-current-buffer buffer
+                (goto-char (point-min))
                 (unless (re-search-forward "\r?\n\r?\n" nil t)
                   (error "Cannot find HTTP header end"))
                 (let* ((dom (libxml-parse-html-region (point) (point-max)))
@@ -199,11 +200,14 @@ If ENTRY is nil, use current Elfeed entry."
 ;; ── bioRxiv ────────────────────────────────────────────────────────────
 
 (defun elfeed-summary--biorxiv-high-score-p (entry)
-  "Return non-nil if ENTRY has a high elfeed-score.
-Returns t if elfeed-score is not available (conservative default)."
-  (if (fboundp 'elfeed-score-scoring-get-score-from-entry)
-      (> (elfeed-score-scoring-get-score-from-entry entry) 0)
-    t))
+  "Return non-nil if ENTRY is a high-score bioRxiv entry.
+Mirrors the former `my-feed' layer: the entry must carry the
+`bioRxiv' tag and, when `elfeed-score' is installed, score > 200.
+Without `elfeed-score' every bioRxiv entry qualifies (conservative)."
+  (and (memq 'bioRxiv (elfeed-entry-tags entry))
+       (or (not (fboundp 'elfeed-score-scoring-get-score-from-entry))
+           (let ((score (elfeed-score-scoring-get-score-from-entry entry)))
+             (and score (> score 200))))))
 
 (defun elfeed-summary--update-biorxiv-entry (&optional entry)
   "Synchronously update bioRxiv metadata for ENTRY."
@@ -227,7 +231,7 @@ Returns t if elfeed-score is not available (conservative default)."
                  (elfeed-summary--extract-biorxiv-doi (elfeed-entry-link entry)))))
     (when doi
       (url-retrieve (format "https://api.biorxiv.org/details/biorxiv/%s" doi)
-                    (lambda (status)
+                    (lambda (_status)
                       (let ((json-object-type 'alist)
                             (json-array-type 'list)
                             (json-key-type 'symbol))
@@ -242,14 +246,67 @@ Returns t if elfeed-score is not available (conservative default)."
 
 ;; ── Auto-update hook ───────────────────────────────────────────────────
 
-(defun elfeed-summary--elfeed-auto-update-biorxiv (type entry db-entry)
+(defun elfeed-summary--elfeed-auto-update-biorxiv (type _entry db-entry)
   "Auto-update bioRxiv entries when new items arrive.
-Intended for use with `elfeed-new-entry-hook'.
+Intended for use with `elfeed-new-entry-parse-hook'.
 Only updates entries that pass the high-score threshold."
   (when (and (eq type :rss)
-             (string-match-p "biorxiv" (elfeed-feed-url (elfeed-db-get-feed (elfeed-entry-feed-id db-entry))))
+             (string-match-p "biorxiv"
+                             (or (elfeed-feed-url (elfeed-db-get-feed (elfeed-entry-feed-id db-entry)))
+                                 ""))
              (elfeed-summary--biorxiv-high-score-p db-entry))
     (run-with-idle-timer 2 nil #'elfeed-summary--update-biorxiv-entry-async db-entry)))
+
+;; Automatically enrich high-score bioRxiv entries as they arrive
+(add-hook 'elfeed-new-entry-parse-hook #'elfeed-summary--elfeed-auto-update-biorxiv)
+
+
+;; ── RSS/RDF namespace supplementation ───────────────────────────────────
+;; Faithful, working port of the former `my-feed' layer's
+;; `my-feed/elfeed-parse-rdf-namespaces'.  Elfeed parses feed XML with
+;; namespace prefixes stripped, so the bundled `xml-query' patterns use
+;; bare tag names (creator/doi/date/encoded/identifier).
+
+(defun elfeed-summary--elfeed-supplement-rss-metadata (type entry-xml db-entry)
+  "Supplement RSS/RDF ENTRY-XML metadata into DB-ENTRY.
+Works on Nature, Science and other RSS 1.0/2.0 feeds: adds Dublin
+Core creators, prism DOI, dc:date and content:encoded when elfeed's
+own parser left those fields empty."
+  (when (and (memq type '(:rss :rss1.0))
+             (consp entry-xml))
+    (condition-case nil
+        (let* ((creators (xml-query-all* (creator *) entry-xml))
+               (doi (or (car (xml-query-all* (doi *) entry-xml))
+                        (when-let* ((ids (xml-query-all* (identifier *) entry-xml))
+                                    (id (car ids)))
+                          (and (string-prefix-p "doi:" id)
+                               (substring id 4)))))
+               (dc-date (car (xml-query-all* (date *) entry-xml)))
+               (encoded (apply #'concat (xml-query-all* (encoded *) entry-xml))))
+          ;; Authors (Dublin Core creators)
+          (when (and creators (not (assq :authors (elfeed-entry-meta db-entry))))
+            (setf (elfeed-entry-meta db-entry)
+                  (append (elfeed-entry-meta db-entry)
+                          (list :authors (elfeed--creators-to-plist creators)))))
+          ;; DOI (prism:doi or dc:identifier with a doi: prefix)
+          (when (and doi (not (assq :doi (elfeed-entry-meta db-entry))))
+            (setf (elfeed-entry-meta db-entry)
+                  (append (elfeed-entry-meta db-entry)
+                          (list :doi doi))))
+          ;; Date (dc:date, ISO 8601)
+          (when (and dc-date (not (elfeed-entry-date db-entry)))
+            (let ((time (elfeed-summary--parse-rdf-date dc-date)))
+              (when time
+                (setf (elfeed-entry-date db-entry)
+                      (float-time time)))))
+          ;; Full content (content:encoded)
+          (when (and encoded (not (string-empty-p encoded))
+                     (not (elfeed-entry-content db-entry)))
+            (setf (elfeed-entry-content db-entry) encoded)))
+      (error nil))))
+
+(add-hook 'elfeed-new-entry-parse-hook
+          #'elfeed-summary--elfeed-supplement-rss-metadata)
 
 
 ;; ── Unified dispatcher ─────────────────────────────────────────────────
