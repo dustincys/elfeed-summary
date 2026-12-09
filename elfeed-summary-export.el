@@ -16,24 +16,16 @@
 (require 'elfeed-summary-utils)
 
 (defun elfeed-summary--latex-escape (text)
-  "Escape LaTeX special characters in TEXT."
+  "Escape LaTeX special characters in TEXT in a single pass."
   (when (stringp text)
-    (let ((result text))
-      (dolist (pair '(("\\" . "\\\\textbackslash{}")
-                      ("&" . "\\&")
-                      ("%" . "\\%")
-                      ("$" . "\\$")
-                      ("#" . "\\#")
-                      ("_" . "\\_")
-                      ("{" . "\\{")
-                      ("}" . "\\}")
-                      ("~" . "\\textasciitilde{}")
-                      ("^" . "\\textasciicircum{}")))
-        (setq result (replace-regexp-in-string
-                      (regexp-quote (car pair))
-                      (cdr pair)
-                      result t t)))
-      result)))
+    (let ((pairs '(("\\" . "\\textbackslash{}")
+                   ("&" . "\\&") ("%" . "\\%") ("$" . "\\$")
+                   ("#" . "\\#") ("_" . "\\_") ("{" . "\\{")
+                   ("}" . "\\}") ("~" . "\\textasciitilde{}")
+                   ("^" . "\\textasciicircum{}"))))
+      (replace-regexp-in-string
+       (regexp-opt (mapcar #'car pairs))
+       (lambda (match) (cdr (assoc match pairs))) text t t))))
 
 (defun elfeed-summary--entry-to-tex (entry)
   "Format a single Elfeed ENTRY as a LaTeX section.
@@ -62,7 +54,7 @@ Returns a string with \\section, metadata, summary, and abstract."
       (when authors
         (insert "  \\item Authors: ")
         (dolist (a authors)
-          (insert (format "%s, " (elfeed-summary--latex-escape (alist-get 'name a)))))
+          (insert (format "%s, " (elfeed-summary--latex-escape (elfeed-summary--author-name a)))))
         (delete-char -2)
         (insert "\n"))
       (insert "\\end{itemize}\n")
@@ -93,6 +85,7 @@ COMPILE:
                 (format-time-string
                  "%Y%m%d-%H%M%S"))
                default-directory)))
+         (output-base (expand-file-name output-base))
          (tex-file
           (concat output-base ".tex"))
          (default-directory
@@ -141,23 +134,18 @@ COMPILE:
     (message
      "Written TeX: %s"
      tex-file)
-    ;; compile
     (when compile
-      ;; first pass
-      (shell-command
-       (format
-        "xelatex -interaction=nonstopmode %s"
-        (shell-quote-argument
-         (file-name-nondirectory tex-file))))
-      ;; second pass for TOC
-      (shell-command
-       (format
-        "xelatex -interaction=nonstopmode %s"
-        (shell-quote-argument
-         (file-name-nondirectory tex-file))))
-      (message
-       "Compiled PDF: %s.pdf"
-       output-base))
+      (unless (executable-find "xelatex") (user-error "XeLaTeX not installed"))
+      (let ((log (get-buffer-create "*elfeed-xelatex*")))
+        (with-current-buffer log (erase-buffer))
+        (dotimes (_ 2)
+          (unless (equal 0 (call-process "xelatex" nil log t
+                                         "-interaction=nonstopmode" "-halt-on-error"
+                                         (file-name-nondirectory tex-file)))
+            (display-buffer log)
+            (user-error "XeLaTeX failed; see *elfeed-xelatex*")))
+        (message "Compiled PDF: %s.pdf" output-base)))
+
     tex-file))
 
 ;; ── Convenience commands ─────────────────────────────────────────────────

@@ -33,7 +33,7 @@
   "Hash table mapping entry IDs to their summary text for fast lookup.")
 
 (defvar elfeed-summary--index-file
-  (expand-file-name "elfeed-summary-index.el" user-emacs-directory)
+  (expand-file-name "elfeed-summary-index.eld" user-emacs-directory)
   "File where the summary index hash is persisted.")
 
 (defun elfeed-summary-db-index-entry-async (entry)
@@ -42,13 +42,14 @@ Stores the summary text in `elfeed-summary--index-hash' keyed by
 entry ID, without blocking the UI."
   (let ((entry-id (elfeed-entry-id entry))
         (summary (elfeed-meta entry :summary)))
-    (when (and entry-id summary (not (string-empty-p summary)))
+    (when (and entry-id (stringp summary) (not (string-blank-p summary)))
       (puthash entry-id summary elfeed-summary--index-hash)
       (message "Indexed summary for: %s" (elfeed-entry-title entry)))))
 
 (defun elfeed-summary-db-search-summaries (query)
   "Search indexed summaries for QUERY string.
 Returns a list of (entry-id . summary) pairs."
+  (elfeed-summary--restore-index)
   (let ((results '()))
     (maphash (lambda (id summary)
                (when (string-match-p (regexp-quote query) summary)
@@ -56,31 +57,44 @@ Returns a list of (entry-id . summary) pairs."
              elfeed-summary--index-hash)
     results))
 
-(defun elfeed-summary--persist-index ()
-  "Save the in-memory summary index to disk."
-  (with-temp-file elfeed-summary--index-file
-    (insert ";;; elfeed-summary index — auto-generated\n")
-    (insert "(setq elfeed-summary--index-hash (make-hash-table :test 'equal))\n")
-    (maphash (lambda (id summary)
-               (insert (format "(puthash %S %S elfeed-summary--index-hash)\n"
-                               id summary)))
-             elfeed-summary--index-hash))
-  (message "elfeed-summary: index persisted (%d entries)"
-           (hash-table-count elfeed-summary--index-hash)))
+(defun elfeed-summary--persist-index (&rest _args)
+  "Save the derived index atomically as data, not executable Lisp."
+  (elfeed-summary--restore-index)
+  (let* ((target (expand-file-name elfeed-summary--index-file))
+         (dir (file-name-directory target))
+         (coding-system-for-write 'utf-8-unix)
+         temp)
+    (make-directory dir t)
+    (unwind-protect
+        (progn
+          (setq temp (make-temp-file (expand-file-name ".elfeed-index-" dir)))
+          (with-temp-file temp
+            (let ((print-length nil) (print-level nil))
+              (prin1 elfeed-summary--index-hash (current-buffer))))
+          (rename-file temp target t)
+          (setq temp nil))
+      (when temp (ignore-errors (delete-file temp))))))
 
 (defun elfeed-summary--restore-index ()
-  "Restore the summary index from disk."
-  (when (file-exists-p elfeed-summary--index-file)
-    (condition-case err
-        (progn
-          (load elfeed-summary--index-file t)
-          (message "elfeed-summary: index restored (%d entries)"
-                   (hash-table-count elfeed-summary--index-hash)))
-      (error (message "elfeed-summary: failed to restore index: %s" err)
-             (setq elfeed-summary--index-hash (make-hash-table :test 'equal))))))
+  "Rebuild the derived index from the authoritative Elfeed database."
+  (elfeed-db-ensure)
+  (let ((index (make-hash-table :test 'equal)))
+    (maphash (lambda (id entry)
+               (let ((summary (elfeed-meta entry :summary)))
+                 (when (and (stringp summary) (not (string-blank-p summary)))
+                   (puthash id summary index))))
+             elfeed-db-entries)
+    (setq elfeed-summary--index-hash index)))
 
 ;; Persist index whenever elfeed saves its database
-(advice-add 'elfeed-db-save :after #'elfeed-summary--persist-index)
+(defun elfeed-summary--persist-index-safely (&rest _args)
+  "Persist the auxiliary index without breaking Elfeed's database save."
+  (condition-case err
+      (elfeed-summary--persist-index)
+    (error (message "Could not persist summary index: %S" err))))
+
+(advice-remove 'elfeed-db-save #'elfeed-summary--persist-index)
+(advice-add 'elfeed-db-save :after #'elfeed-summary--persist-index-safely)
 
 
 

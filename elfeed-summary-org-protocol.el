@@ -49,29 +49,28 @@
 
 ;; ── Main capture handler ─────────────────────────────────────────────
 (defun elfeed-summary--capture (info)
-  "Handle `org-protocol://elfeed-summary' requests.
-INFO is a plist containing keys :url, :title, :summary
-(as passed by `org-protocol')."
-  (let* ((title   (or (plist-get info :title) ""))
-         (title   (replace-regexp-in-string "|.*$" "" title))
-         (title   (replace-regexp-in-string " - ScienceDirect$" "" title))
-         (summary (plist-get info :summary))
-         (entry   (elfeed-summary--select-entry title)))
-    ;; If Emacs was launched just for this client request, close its frame.
-    (when (frame-parameter nil 'client)
-      (delete-frame))
-    (message "org-protocol://elfeed-summary handling: %s" title)
+  "Attach the nonblank summary in INFO to its Elfeed entry."
+  (let ((url (plist-get info :url))
+        (title (or (plist-get info :title) ""))
+        (summary (plist-get info :summary))
+        matches entry)
+    (unless (and (stringp summary) (not (string-blank-p summary)))
+      (user-error "No summary supplied"))
+    (elfeed-db-ensure)
+    (when (and (stringp url) (not (string-empty-p url)))
+      (maphash (lambda (_id candidate)
+                 (when (equal url (elfeed-entry-link candidate))
+                   (push candidate matches))) elfeed-db-entries))
+    (setq entry (if (= (length matches) 1) (car matches)
+                  (elfeed-summary--select-entry
+                   (replace-regexp-in-string " - ScienceDirect$" ""
+                                             (replace-regexp-in-string "|.*$" "" title)))))
     (when entry
-      (when (and summary (stringp summary) (not (string-empty-p summary)))
-        (elfeed-summary--save-summary entry summary)
-        (message "Saved summary into entry: %s" (elfeed-entry-title entry))
-        (message "Begin indexing %s..." (elfeed-entry-title entry))
-        (elfeed-summary-db-index-entry-async entry)
-        (message "Indexing %s..." (elfeed-entry-title entry)))
-      ;; Update the search view and the show buffer if they are visible.
-      (elfeed-summary--refresh-elfeed-ui)
-      (elfeed-db-save))
-    nil))
+      (elfeed-summary--save-summary entry summary)
+      (elfeed-summary-db-index-entry-async entry)
+      (elfeed-db-save)
+      (elfeed-summary--refresh-elfeed-ui)))
+  nil)
 
 (provide 'elfeed-summary-org-protocol)
 ;; Local Variables:

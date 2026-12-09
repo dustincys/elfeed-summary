@@ -113,9 +113,20 @@ Renames PDF based on sanitized Elfeed ID."
                            (car bibtex-completion-bibliography)
                          bibtex-completion-bibliography)))
 
-        (with-temp-buffer
-          (insert "\n" bibtex-str "\n")
-          (append-to-file (point-min) (point-max) bib-file))
+
+        (unless (and (stringp bib-file) (not (string-blank-p bib-file)))
+          (user-error "Configure bibtex-completion-bibliography first"))
+        (let ((case-fold-search nil))
+          (with-temp-buffer
+            (when (file-exists-p bib-file) (insert-file-contents bib-file))
+            (goto-char (point-min))
+            (unless (re-search-forward
+                     (concat "@[[:alpha:]]+[[:space:]]*[{(][[:space:]]*"
+                             (regexp-quote (string-trim bib-key))
+                             "[[:space:]]*,") nil t)
+              (erase-buffer)
+              (insert "\n" bibtex-str "\n")
+              (append-to-file (point-min) (point-max) bib-file))))
 
         ;; Update Elfeed Metadata
         (when bibtex-str

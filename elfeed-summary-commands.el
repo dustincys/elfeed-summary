@@ -93,7 +93,7 @@ TAG is a string; Elfeed stores tags as symbols."
                  title
                  feed-title
                  (mapconcat (lambda (author)
-                              (elfeed-show--format-author author))
+                              (elfeed-summary--format-author author))
                             authors ", ")
                  institution
                  pdate
@@ -117,6 +117,9 @@ TAG is a string; Elfeed stores tags as symbols."
          (summary (or (elfeed-meta entry :summary)
                       (elfeed-entry-title entry)
                       "")))
+    (when-let ((existing (get-buffer elfeed-summary--summary-edit-buffer)))
+      (when (with-current-buffer existing (buffer-modified-p))
+        (user-error "Save or cancel the existing summary edit first")))
     (with-current-buffer
         (get-buffer-create elfeed-summary--summary-edit-buffer)
       ;; reset buffer
@@ -127,6 +130,7 @@ TAG is a string; Elfeed stores tags as symbols."
       (text-mode)
       ;; local state
       (setq-local elfeed-summary--summary-edit-entry entry)
+      (set-buffer-modified-p nil)
       ;; local keymap
       (use-local-map
        (copy-keymap text-mode-map))
@@ -230,6 +234,7 @@ TAG is a string; Elfeed stores tags as symbols."
   "For every entry that has a summary but no abstract/bib, run ZotRA.
 Interactive batch helper, ported from the former `my-feed' layer."
   (interactive)
+  (elfeed-db-ensure)
   (let (entries)
     (maphash
      (lambda (_id entry)

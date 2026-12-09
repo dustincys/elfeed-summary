@@ -63,7 +63,7 @@
   :group 'elfeed-summary)
 
 (defcustom elfeed-summary-pubmed-api-key
-  (getenv "NCBI_API_KEY")
+  (or (getenv "PUBMED_API_KEY") (getenv "NCBI_API_KEY"))
   "NCBI API key."
   :type '(choice string (const nil))
   :group 'elfeed-summary)
@@ -75,7 +75,7 @@
   (unless elfeed-summary-pubmed-email
     (setq elfeed-summary-pubmed-email (getenv "PUBMED_EMAIL")))
   (unless elfeed-summary-pubmed-api-key
-    (setq elfeed-summary-pubmed-api-key (getenv "NCBI_API_KEY")))
+    (setq elfeed-summary-pubmed-api-key (or (getenv "PUBMED_API_KEY") (getenv "NCBI_API_KEY"))))
   ;; Restore persistent summary search index
   (when (fboundp 'elfeed-summary--restore-index)
     (elfeed-summary--restore-index)))

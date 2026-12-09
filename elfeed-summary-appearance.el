@@ -51,7 +51,7 @@ summary, abstract, BibTeX, PDF and simplified HTML content."
     (when authors
       (insert "Authors: ")
       (dolist (a authors)
-        (insert (elfeed-show--format-author a) ", "))
+        (insert (elfeed-summary--format-author a) ", "))
       (delete-char -2)                 ; remove trailing comma
       (insert "\n"))
     (when institution
@@ -79,7 +79,7 @@ summary, abstract, BibTeX, PDF and simplified HTML content."
       (insert (propertize "(empty)\n" 'face 'italic)))
     (goto-char (point-min))))
 
-(defun elfeed-summary--install-show-refresh-override ()
+(defun elfeed-summary--install-show-refresh-override (&rest _args)
   "Make elfeed-summary's layout the active Elfeed entry renderer.
 
 Three layers, because the original renderer can come back through any
