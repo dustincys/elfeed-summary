@@ -33,7 +33,8 @@
    (url-build-query-string
     (append
      params
-     `(("email" ,elfeed-summary-pubmed-email))
+     (when elfeed-summary-pubmed-email
+       `(("email" ,elfeed-summary-pubmed-email)))
      (when elfeed-summary-pubmed-api-key
        `(("api_key" ,elfeed-summary-pubmed-api-key)))))))
 

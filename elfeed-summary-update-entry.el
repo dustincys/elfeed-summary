@@ -61,10 +61,10 @@ DATA is an alist with keys :title, :abstract, :doi, :authors,
         (when api-doi (elfeed-meta--put entry :doi api-doi))
         (when abstract (elfeed-meta--put entry :abstract abstract))
         (when authors-raw
-          (let ((authors (mapcar (lambda (x) (list 'name (string-trim x)))
+          (let ((authors (mapcar (lambda (x) (list :name (string-trim x)))
                                  (split-string authors-raw ";"))))
-            (when (and authors author_corresponding)
-              (setcar (last authors) (list 'name (string-trim author_corresponding))))
+            (when author_corresponding
+              (setf (elfeed-meta entry :author_corresponding) author_corresponding))
             (elfeed-meta--put entry :authors authors)))
         (when institution (elfeed-meta--put entry :author_corresponding_institution institution))
         (elfeed-db-save)
@@ -109,7 +109,7 @@ If ENTRY is nil, use current Elfeed entry."
                          (doi (when-let ((doi-url (alist-get 'sameAs paper)))
                                 (replace-regexp-in-string "^https://doi.org/" "" doi-url)))
                          (authors-raw (alist-get 'author paper))
-                         (authors (mapcar (lambda (a) (list 'name (alist-get 'name a)))
+                         (authors (mapcar (lambda (a) (list :name (alist-get 'name a)))
                                           authors-raw))
                          (last-author (car (last authors-raw)))
                          (affiliations (alist-get 'affiliation last-author))
@@ -155,7 +155,7 @@ If ENTRY is nil, use current Elfeed entry."
                              (doi . ,(alist-get 'doi data))
                              (pmid . ,pmid)
                              (institution . ,(car (alist-get 'affiliations last-author)))
-                             (authors . ,(mapcar (lambda (a) (list 'name (alist-get 'name a)))
+                             (authors . ,(mapcar (lambda (a) (list :name (alist-get 'name a)))
                                                  authors-full)))))
             (elfeed-summary--write-entry-metadata entry metadata)
             (message "Updated PubMed metadata: PMID=%s DOI=%s"
@@ -187,7 +187,7 @@ If ENTRY is nil, use current Elfeed entry."
                              (abstract . ,(alist-get 'abstract data))
                              (doi . ,doi)
                              (institution . ,(car (alist-get 'affiliations last-author)))
-                             (authors . ,(mapcar (lambda (a) (list 'name (alist-get 'name a)))
+                             (authors . ,(mapcar (lambda (a) (list :name (alist-get 'name a)))
                                                  authors-full)))))
             (elfeed-summary--write-entry-metadata entry metadata)
             (message "Updated Science metadata: %s" doi)
@@ -226,39 +226,44 @@ Without `elfeed-score' every bioRxiv entry qualifies (conservative)."
         (error (message "bioRxiv update failed: %S" err))))))
 
 (defun elfeed-summary--update-biorxiv-entry-async (entry)
-  "Asynchronously update bioRxiv metadata for ENTRY."
+  "Retrieve bioRxiv metadata and update the canonical DB entry."
   (let ((doi (or (elfeed-meta entry :doi)
-                 (elfeed-summary--extract-biorxiv-doi (elfeed-entry-link entry)))))
+                 (elfeed-summary--extract-biorxiv-doi (elfeed-entry-link entry))))
+        (id (elfeed-entry-id entry)))
     (when doi
-      (url-retrieve (format "https://api.biorxiv.org/details/biorxiv/%s" doi)
-                    (lambda (_status)
-                      (let ((json-object-type 'alist)
-                            (json-array-type 'list)
-                            (json-key-type 'symbol))
-                        (condition-case err
-                            (progn
-                              (goto-char (point-min))
-                              (re-search-forward "\r?\n\r?\n" nil t)
-                              (elfeed-summary--parse-biorxiv-json entry (json-read)))
-                          (error (message "bioRxiv async update failed: %S" err))))
-                      nil t)))))
+      (url-retrieve
+       (format "https://api.biorxiv.org/details/biorxiv/%s" doi)
+       (lambda (status)
+         (let ((response (current-buffer)))
+           (unwind-protect
+               (condition-case err
+                   (progn
+                     (when (plist-get status :error) (error "HTTP request failed"))
+                     (elfeed-summary--skip-http-headers)
+                     (when-let ((target (elfeed-db-get-entry id)))
+                       (elfeed-summary--parse-biorxiv-json
+                        target (json-parse-buffer :object-type 'alist :array-type 'list
+                                                  :null-object nil :false-object nil))))
+                 (error (message "bioRxiv async update failed: %S" err)))
+             (when (buffer-live-p response) (kill-buffer response)))))
+       nil t))))
 
 
 ;; ── Auto-update hook ───────────────────────────────────────────────────
 
-(defun elfeed-summary--elfeed-auto-update-biorxiv (type _entry db-entry)
-  "Auto-update bioRxiv entries when new items arrive.
-Intended for use with `elfeed-new-entry-parse-hook'.
-Only updates entries that pass the high-score threshold."
-  (when (and (eq type :rss)
-             (string-match-p "biorxiv"
-                             (or (elfeed-feed-url (elfeed-db-get-feed (elfeed-entry-feed-id db-entry)))
-                                 ""))
-             (elfeed-summary--biorxiv-high-score-p db-entry))
-    (run-with-idle-timer 2 nil #'elfeed-summary--update-biorxiv-entry-async db-entry)))
+(defun elfeed-summary--elfeed-auto-update-biorxiv (entry)
+  "Schedule metadata enrichment for a newly inserted bioRxiv ENTRY."
+  (when (and (elfeed-summary--biorxiv-high-score-p entry)
+             (string-match-p "biorxiv\\.org" (or (elfeed-entry-link entry) "")))
+    (let ((id (elfeed-entry-id entry)))
+      (run-at-time 2 nil
+                   (lambda ()
+                     (when-let ((target (elfeed-db-get-entry id)))
+                       (elfeed-summary--update-biorxiv-entry-async target)))))))
 
 ;; Automatically enrich high-score bioRxiv entries as they arrive
-(add-hook 'elfeed-new-entry-parse-hook #'elfeed-summary--elfeed-auto-update-biorxiv)
+(remove-hook 'elfeed-new-entry-parse-hook #'elfeed-summary--elfeed-auto-update-biorxiv)
+(add-hook 'elfeed-new-entry-hook #'elfeed-summary--elfeed-auto-update-biorxiv)
 
 
 ;; ── RSS/RDF namespace supplementation ───────────────────────────────────
@@ -284,12 +289,12 @@ own parser left those fields empty."
                (dc-date (car (xml-query-all* (date *) entry-xml)))
                (encoded (apply #'concat (xml-query-all* (encoded *) entry-xml))))
           ;; Authors (Dublin Core creators)
-          (when (and creators (not (assq :authors (elfeed-entry-meta db-entry))))
+          (when (and creators (not (elfeed-meta db-entry :authors)))
             (setf (elfeed-entry-meta db-entry)
                   (append (elfeed-entry-meta db-entry)
-                          (list :authors (elfeed--creators-to-plist creators)))))
+                          (list :authors (mapcar (lambda (name) (list :name name)) creators)))))
           ;; DOI (prism:doi or dc:identifier with a doi: prefix)
-          (when (and doi (not (assq :doi (elfeed-entry-meta db-entry))))
+          (when (and doi (not (elfeed-meta db-entry :doi)))
             (setf (elfeed-entry-meta db-entry)
                   (append (elfeed-entry-meta db-entry)
                           (list :doi doi))))
@@ -344,7 +349,8 @@ own parser left those fields empty."
   (let ((updated 0))
     (maphash
      (lambda (_id entry)
-       (when (elfeed-summary--biorxiv-high-score-p entry)
+       (when (and (elfeed-summary--biorxiv-high-score-p entry)
+                  (string-match-p "biorxiv\\.org" (or (elfeed-entry-link entry) "")))
          (setq updated (1+ updated))
          (message "Updating bioRxiv entry %d..." updated)
          (elfeed-summary--update-biorxiv-entry entry)))

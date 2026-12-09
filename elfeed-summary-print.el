@@ -26,14 +26,15 @@
   "Format one entry's metadata for terminal output.
 
 OUTPUT-MODE is one of \"all\", \"summary\" or \"bib\"."
-  (pcase output-mode
+  (pcase (if (symbolp (or output-mode 'all))
+             (symbol-name (or output-mode 'all))
+           output-mode)
     ("bib"
-     (when bib
-       (format "%s\n\n" bib)))
+     (if bib (format "%s\n\n" bib) ""))
     ("summary"
-     (when summary
-       (format "Title: %s\nSummary: %s\nAbstract: %s\nbibkey: %s\nScore: %s\n\n"
-               title summary abstract bibkey score)))
+     (if summary
+        (format "Title: %s\nSummary: %s\nAbstract: %s\nbibkey: %s\nScore: %s\n\n"
+                title summary abstract bibkey score) ""))
     ("all"
      (format "Title: %s\nDate: [%s]\nJournal: %s\nURL: %s\nSummary: %s\nAbstract: %s\nBibTeX: %s\ndoi: %s\nAuthors: %s\nScore: %s\n\n"
              title
@@ -54,7 +55,7 @@ OUTPUT-MODE is one of \"all\", \"summary\" or \"bib\"."
 (defun elfeed-summary--print-ID-summary (entry-id &optional output-mode)
   (let ((e (elfeed-db-get-entry entry-id)))
     (if (not e)
-        (message "Entry ID %s 不存在" entry-id)
+        (progn (message "Entry ID %s 不存在" entry-id) "")
       (let ((title (elfeed-entry-title e))
             (link (elfeed-entry-link e))
             (summary (elfeed-meta e :summary))

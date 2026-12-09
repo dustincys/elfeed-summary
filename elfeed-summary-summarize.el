@@ -22,6 +22,7 @@
 ;;; Code:
 
 (require 'elfeed-summary-utils)
+(require 'json)
 
 (declare-function elfeed-summary--zotra-integrate-entry "elfeed-summary-zotra" (entry))
 (declare-function elfeed-summary-db-index-entry-async "elfeed-summary-operations" (entry))
@@ -29,90 +30,121 @@
 
 (defvar elfeed-summary-fetch-timeout)
 (defvar elfeed-summary-node-fetch-script)
+(defvar elfeed-summary--batch-process nil)
+(defvar elfeed-summary--auto-timer nil)
+(defcustom elfeed-summary-auto-summarize t
+  "Whether to summarize high-score articles after an interactive feed update."
+  :type 'boolean :group 'elfeed-summary)
 
 (defun elfeed-summary-fetch-batch-articles (entries)
-  "Batch fetch summaries for ENTRIES using an external Node.js script.
-ENTRIES is a list of Elfeed entry objects.
-
-Interactively, ENTRIES are the marked entries, the active-region
-entries, or the entry at point in the current Elfeed buffer.
-
-The script (see `elfeed-summary-node-fetch-script') is called with two
-temporary files: one containing a URL per line, the other to receive a
-JSON mapping of URL → summary.
-
-After the process finishes, each entry is tagged, its summary is saved,
-zotra integration is attempted, and it is queued for async indexing."
+  "Fetch AI summaries for ENTRIES asynchronously.
+In search mode, use marked entries, the region, or the entry at point.
+In show mode, use the current entry.  A failed process leaves tags unchanged."
   (interactive
-   (list (cond ((derived-mode-p 'elfeed-search-mode)
-                (elfeed-search-selected))
-               ((derived-mode-p 'elfeed-show-mode)
-                (list elfeed-show-entry))
-               (t (error "Not in an Elfeed buffer")))))
-  (let* ((temp-in-file (make-temp-file "elfeed-urls-"))
-         (temp-out-file (make-temp-file "elfeed-results-"))
-         (proc (start-process "elfeed-fetch-batch" nil
-                              "node" elfeed-summary-node-fetch-script
-                              temp-in-file temp-out-file)))
-    (message "AI summarizing...")
-    (message "Input URLs file: %s" temp-in-file)
-    (message "Output file: %s" temp-out-file)
-    ;; Write URLs to the input file
-    (with-temp-file temp-in-file
-      (insert (mapconcat #'elfeed-entry-link entries "\n")))
-    ;; Store data on the process plist for later use
-    (set-process-plist proc
-                       (list 'temp-in-file temp-in-file
-                             'temp-out-file temp-out-file
-                             'entries entries))
-    ;; Process sentinel
-    (set-process-sentinel
-     proc
-     (lambda (process event)
-       (let ((temp-in-file (process-get process 'temp-in-file))
-             (temp-out-file (process-get process 'temp-out-file))
-             (entries (process-get process 'entries)))
-         (message "Fetch process sentinel: %s" event)
-         (when (eq (process-status process) 'exit)
-           (ignore-errors (delete-file temp-in-file))
-           (if (zerop (process-exit-status process))
-               (condition-case err
-                   (let* ((json-data (json-read-file temp-out-file))
-                          (result-dict (elfeed-summary--parse-json-result json-data)))
-                     (dolist (entry entries)
-                       (let* ((url (elfeed-entry-link entry))
-                              (summary (gethash url result-dict)))
-                         (if (and summary (not (string-empty-p summary)))
-                             (elfeed-summary--save-summary entry summary)
-                           (progn
-                             (elfeed-summary--elfeed-tag-1 entry 'NO-CONTEXT)
-                             (elfeed-summary--elfeed-untag-1 entry 'to-summarize)))
-                         (condition-case zot-err
-                             (when (fboundp 'elfeed-summary--zotra-integrate-entry)
-                               (elfeed-summary--zotra-integrate-entry entry))
-                           (error (message "ZOTRA failed for %s: %s" url zot-err)))
-                         (when summary
-                           (message "Begin indexing %s..." (elfeed-entry-title entry))
-                           (elfeed-summary-db-index-entry-async entry)
-                           (message "Indexing %s..." (elfeed-entry-title entry)))))
-                     (ignore-errors (delete-file temp-out-file))
-                     (message "Batch fetch done!")
-                     (elfeed-db-save)
-                     (elfeed-summary--refresh-elfeed-ui))
-                 (error (message "Update summary failed: %s" err)))
-             (progn
-               (ignore-errors (delete-file temp-out-file))
-               (message "Node.js failed, exit code: %d"
-                        (process-exit-status process))))))))
-    ;; Set a timeout to kill the process if it hangs
-    (run-at-time elfeed-summary-fetch-timeout nil
-                 (lambda ()
-                   (when (process-live-p proc)
-                     (delete-process proc)
-                     (ignore-errors (delete-file temp-in-file))
-                     (ignore-errors (delete-file temp-out-file))
-                     (message "Batch fetch timed out after %d seconds"
-                              elfeed-summary-fetch-timeout))))))
+   (list (cond ((derived-mode-p 'elfeed-search-mode) (elfeed-search-selected))
+               ((derived-mode-p 'elfeed-show-mode) (list (elfeed-summary--get-current-entry)))
+               (t (user-error "Not in an Elfeed buffer")))))
+  (when (and (processp elfeed-summary--batch-process)
+             (process-live-p elfeed-summary--batch-process))
+    (user-error "A summary batch is already running"))
+  (unless (executable-find "node") (user-error "Node.js is not installed"))
+  (unless (and (stringp elfeed-summary-node-fetch-script)
+               (file-readable-p elfeed-summary-node-fetch-script))
+    (user-error "Configure elfeed-summary-node-fetch-script first"))
+  (setq entries (seq-filter (lambda (entry)
+                              (let ((url (elfeed-entry-link entry)))
+                                (and (stringp url) (not (string-blank-p url))
+                                     (not (string-match-p "[\r\n]" url)))))
+                            entries))
+  (unless entries (user-error "No entries with valid URLs"))
+  (let (input output proc timer log)
+    (condition-case err
+        (progn
+          (setq input (make-temp-file "elfeed-urls-"))
+          (setq output (make-temp-file "elfeed-results-"))
+          ;; Populate the input BEFORE starting Node.
+          (let ((coding-system-for-write 'utf-8-unix))
+            (with-temp-file input
+              (insert (mapconcat #'identity
+                                 (delete-dups (mapcar #'elfeed-entry-link entries))
+                                 "\n") "\n")))
+          (setq log (generate-new-buffer " *elfeed-fetch-log*"))
+          (setq proc
+                (make-process
+                 :name "elfeed-fetch-batch"
+                 :buffer log
+                 :command (list "node" (expand-file-name elfeed-summary-node-fetch-script)
+                                input output)
+                 :coding 'utf-8-unix :noquery t :connection-type 'pipe
+                 :sentinel
+                 (lambda (process _event)
+                   (when (memq (process-status process) '(exit signal failed))
+                     (unless (process-get process 'elfeed-summary-handled)
+                       (process-put process 'elfeed-summary-handled t)
+                       (when (timerp timer) (cancel-timer timer))
+                       (unwind-protect
+                           (condition-case failure
+                               (if (and (eq (process-status process) 'exit)
+                                        (zerop (process-exit-status process)))
+                                   (elfeed-summary--consume-batch output entries)
+                                 (message "Summary process failed (%s): %s"
+                                          (process-exit-status process)
+                                          (if (buffer-live-p (process-buffer process))
+                                              (with-current-buffer (process-buffer process)
+                                                (string-trim (buffer-string)))
+                                            "No process log")))
+                             (error (message "Update summary failed: %S" failure)))
+                         (ignore-errors (delete-file input))
+                         (ignore-errors (delete-file output))
+                         (when (buffer-live-p (process-buffer process))
+                           (kill-buffer (process-buffer process)))))))))
+          (setq timer
+                (run-at-time elfeed-summary-fetch-timeout nil
+                             (lambda ()
+                               (when (process-live-p proc)
+                                 (message "Summary process timed out")
+                                 (delete-process proc)))))
+          (setq elfeed-summary--batch-process proc)
+          (message "AI summarizing %d entries..." (length entries))
+          proc)
+      (error
+       (when (and proc (process-live-p proc)) (delete-process proc))
+       (when (timerp timer) (cancel-timer timer))
+       (when input (ignore-errors (delete-file input)))
+       (when output (ignore-errors (delete-file output)))
+       (when (buffer-live-p log) (kill-buffer log))
+       (signal (car err) (cdr err))))))
+
+(defun elfeed-summary--consume-batch (file entries)
+  "Read summary results from FILE and update ENTRIES."
+  (let ((result (with-temp-buffer
+                  (insert-file-contents file)
+                  (elfeed-summary--parse-json-result
+                   (json-parse-buffer :object-type 'hash-table :array-type 'array
+                                      :null-object nil :false-object nil)))))
+    (dolist (entry entries)
+      (condition-case err
+          (let ((summary (gethash (elfeed-entry-link entry) result)))
+            (if (and (stringp summary) (not (string-blank-p summary)))
+                (progn
+                  (elfeed-summary--save-summary entry summary)
+                  (when (fboundp 'elfeed-summary-db-index-entry-async)
+                    (elfeed-summary-db-index-entry-async entry)))
+              ;; Preserve existing summaries on a failed refresh.
+              ;; Leave to-summarize so the request can be retried.
+              (when (and (stringp summary)
+                         (not (elfeed-meta entry :summary)))
+                (elfeed-summary--elfeed-tag-1 entry 'NO-CONTEXT)
+                (elfeed-summary--elfeed-untag-1 entry 'to-summarize)))
+            (when (fboundp 'elfeed-summary--zotra-integrate-entry)
+              (condition-case zot-err
+                  (elfeed-summary--zotra-integrate-entry entry)
+                (error (message "Zotra failed: %S" zot-err)))))
+        (error (message "Entry update failed for %s: %S"
+                        (elfeed-entry-title entry) err))))
+    (elfeed-db-save)
+    (elfeed-summary--refresh-elfeed-ui)
+    (message "Batch summary processing finished")))
 
 
 ;; ── High-score automatic summarization ──────────────────────────────────
@@ -122,6 +154,7 @@ zotra integration is attempted, and it is queued for async indexing."
 
 (defun elfeed-summary--db-entries-last-6-months ()
   "Return elfeed entries from the last 6 months."
+  (elfeed-db-ensure)
   (let* ((six-months-seconds (* 183 24 3600))
          (cutoff (- (float-time) six-months-seconds))
          entries)
@@ -172,8 +205,8 @@ Criteria (identical to the former `my-feed' layer):
           (if (fboundp 'elfeed-score-scoring-get-score-from-entry)
               (seq-sort
                (lambda (a b)
-                 (> (elfeed-score-scoring-get-score-from-entry a)
-                    (elfeed-score-scoring-get-score-from-entry b)))
+                 (> (or (elfeed-score-scoring-get-score-from-entry a) 0)
+                    (or (elfeed-score-scoring-get-score-from-entry b) 0)))
                high-entries)
             high-entries)))
     (when sorted-high-entries
@@ -181,7 +214,35 @@ Criteria (identical to the former `my-feed' layer):
        (seq-take sorted-high-entries 10)))))
 
 ;; Automatically summarize high-score entries after every feed update
-(add-hook 'elfeed-update-init-hook #'elfeed-summary--summarize-highscore-entries)
+(remove-hook 'elfeed-update-init-hook #'elfeed-summary--summarize-highscore-entries)
+(remove-hook 'elfeed-update-init-hooks #'elfeed-summary--summarize-highscore-entries)
+
+(defun elfeed-summary--auto-when-idle ()
+  "Wait for the feed queue to drain before starting one summary batch."
+  (setq elfeed-summary--auto-timer nil)
+  (when elfeed-summary-auto-summarize
+    (if (or (> (elfeed-queue-count-total) 0)
+            (and (processp elfeed-summary--batch-process)
+                 (process-live-p elfeed-summary--batch-process)))
+        (setq elfeed-summary--auto-timer
+              (run-at-time 1 nil #'elfeed-summary--auto-when-idle))
+      (when (and (executable-find "node")
+                 (stringp elfeed-summary-node-fetch-script)
+                 (file-readable-p elfeed-summary-node-fetch-script))
+        (condition-case err
+            (elfeed-summary--summarize-highscore-entries)
+          (error (message "Automatic summary failed: %S" err)))))))
+
+(defun elfeed-summary--schedule-auto (&rest _)
+  "Debounce per-feed completion hooks into one post-update task."
+  (when elfeed-summary-auto-summarize
+    (when (timerp elfeed-summary--auto-timer)
+      (cancel-timer elfeed-summary--auto-timer))
+    (setq elfeed-summary--auto-timer
+          (run-at-time 1 nil #'elfeed-summary--auto-when-idle))))
+
+(add-hook (if (boundp 'elfeed-update-hook) 'elfeed-update-hook 'elfeed-update-hooks)
+          #'elfeed-summary--schedule-auto)
 
 (provide 'elfeed-summary-summarize)
 ;;; elfeed-summary-summarize.el ends here

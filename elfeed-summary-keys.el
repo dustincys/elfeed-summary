@@ -66,40 +66,51 @@ Set this to a key sequence before loading to customize bindings.")
     map)
   "Keymap for elfeed-summary commands in `elfeed-show-mode'.")
 
-;; ── Hook functions (named so remove-hook can find them) ────────────────
+;; Use actual buffer-local minor modes: they take precedence over the major
+;; mode map without mutating it.  Turning the global mode off restores keys.
+(defun elfeed-summary--effective-map (map)
+  "Return MAP, optionally wrapped in the configured prefix."
+  (if elfeed-summary-keymap-prefix
+      (let ((parent (make-sparse-keymap)))
+        (define-key parent (if (stringp elfeed-summary-keymap-prefix)
+                               (kbd elfeed-summary-keymap-prefix)
+                             elfeed-summary-keymap-prefix) map)
+        parent)
+    map))
+
+(define-minor-mode elfeed-summary--search-bindings-mode
+  "Enable summary commands locally in search buffers."
+  :init-value nil :lighter nil
+  :keymap (elfeed-summary--effective-map elfeed-summary-search-mode-map))
+
+(define-minor-mode elfeed-summary--show-bindings-mode
+  "Enable summary commands locally in article buffers."
+  :init-value nil :lighter nil
+  :keymap (elfeed-summary--effective-map elfeed-summary-show-mode-map))
 
 (defun elfeed-summary--setup-search-keymap ()
-  "Give elfeed-summary search bindings priority in the current buffer."
-  (use-local-map
-   (make-composed-keymap
-    (list elfeed-summary-search-mode-map (current-local-map)))))
+  (elfeed-summary--search-bindings-mode 1))
 
 (defun elfeed-summary--setup-show-keymap ()
-  "Give elfeed-summary show bindings priority in the current buffer."
-  (use-local-map
-   (make-composed-keymap
-    (list elfeed-summary-show-mode-map (current-local-map)))))
-
-;; ── Minor mode for enabling bindings ───────────────────────────────────
+  (elfeed-summary--show-bindings-mode 1))
 
 ;;;###autoload
 (define-minor-mode elfeed-summary-mode
-  "Minor mode for elfeed-summary keybindings.
-When enabled, adds summary-related commands to Elfeed buffers."
-  :global t
-  :lighter " ES"
-  :group 'elfeed-summary
+  "Enable summary keybindings in existing and future Elfeed buffers."
+  :global t :lighter " ES"
   (if elfeed-summary-mode
       (progn
-        (add-hook 'elfeed-search-mode-hook
-                  #'elfeed-summary--setup-search-keymap)
-        (add-hook 'elfeed-show-mode-hook
-                  #'elfeed-summary--setup-show-keymap))
-    (remove-hook 'elfeed-search-mode-hook
-                 #'elfeed-summary--setup-search-keymap)
-    (remove-hook 'elfeed-show-mode-hook
-                 #'elfeed-summary--setup-show-keymap)))
-
+        (add-hook 'elfeed-search-mode-hook #'elfeed-summary--setup-search-keymap)
+        (add-hook 'elfeed-show-mode-hook #'elfeed-summary--setup-show-keymap))
+    (remove-hook 'elfeed-search-mode-hook #'elfeed-summary--setup-search-keymap)
+    (remove-hook 'elfeed-show-mode-hook #'elfeed-summary--setup-show-keymap))
+  (dolist (buffer (buffer-list))
+    (with-current-buffer buffer
+      (cond
+       ((derived-mode-p 'elfeed-search-mode)
+        (elfeed-summary--search-bindings-mode (if elfeed-summary-mode 1 -1)))
+       ((derived-mode-p 'elfeed-show-mode)
+        (elfeed-summary--show-bindings-mode (if elfeed-summary-mode 1 -1)))))))
 
 (provide 'elfeed-summary-keys)
 ;;; elfeed-summary-keys.el ends here

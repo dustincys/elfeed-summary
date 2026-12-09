@@ -23,6 +23,12 @@
 
 (require 'elfeed)
 (require 'cl-lib)
+(require 'subr-x)
+(require 'seq)
+(require 'json)
+(require 'url)
+(require 'xml)
+(require 'iso8601)
 (require 'helm)
 
 
@@ -30,17 +36,24 @@
 
 
 (defun elfeed-summary--parse-json-result (json-data)
-  "将 JSON 数据转换为 URL 到内容的哈希表"
+  "Convert an array of URL/summary records or an object into a hash table."
   (let ((hash (make-hash-table :test 'equal)))
-    (cl-loop for item across json-data do
-             (let* ((url (alist-get 'url item))
-                    (raw-summary (alist-get 'summary item))
-                    (summary (if (or (null raw-summary)
-                                     (string-empty-p raw-summary))
-                                 ""
-                               raw-summary)))
-               (when url
-                 (puthash url summary hash))))
+    (cond
+     ((hash-table-p json-data)
+      (maphash (lambda (url summary)
+                 (when (and (stringp url) (stringp summary))
+                   (puthash url summary hash)))
+               json-data))
+     ((vectorp json-data)
+      (seq-doseq (item json-data)
+        (when (or (hash-table-p item) (listp item))
+          (let ((url (if (hash-table-p item) (gethash "url" item)
+                       (alist-get 'url item)))
+                (summary (if (hash-table-p item) (gethash "summary" item)
+                           (alist-get 'summary item))))
+            (when (and (stringp url) (stringp summary))
+              (puthash url summary hash))))))
+     (t (error "Expected a JSON object or array of summary records")))
     hash))
 
 
@@ -48,20 +61,10 @@
 ;; elfeed entry operation ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 (defun elfeed-summary--search-entries ()
-  "Return all visible entries in current elfeed-search buffer."
-  (let (entries)
-    (with-current-buffer "*elfeed-search*"
-      (save-excursion
-        (goto-char (point-min))
-        (while (not (eobp))
-          (let ((entry
-                 (elfeed-search-selected
-                  :ignore-region)))
-            (when entry
-              (push entry entries)))
-          (forward-line 1))))
-    (cl-remove-duplicates
-     (nreverse entries))))
+  "Return entries in the active Elfeed search results."
+  (unless (derived-mode-p 'elfeed-search-mode)
+    (user-error "Not in an Elfeed search buffer"))
+  (append elfeed-search-entries nil))
 
 
 (defun elfeed-summary--entry-to-string (entry)
@@ -74,6 +77,7 @@
   "Select an Elfeed entry using Helm.
 DEFAULT-INPUT is a string used to pre‑filter the candidates.
 Returns the chosen entry or nil if aborted."
+  (elfeed-db-ensure)
   (helm :sources
         (list
          (helm-build-sync-source "Elfeed entries"
@@ -89,16 +93,12 @@ Returns the chosen entry or nil if aborted."
 
 
 (defun elfeed-summary--get-current-entry ()
-  "Return the Elfeed entry for the current buffer."
-  (cond
-   ;; Entry buffer
-   ((derived-mode-p 'elfeed-show-mode)
-    (bound-and-true-p elfeed-show-entry))
-   ;; Search buffer
-   ((derived-mode-p 'elfeed-search-mode)
-    (or (elfeed-search-selected t) elfeed-show-entry))
-   (t
-    (error "Not in an Elfeed buffer"))))
+  "Return the entry at point or signal a useful user error."
+  (or (cond
+       ((derived-mode-p 'elfeed-show-mode) elfeed-show-entry)
+       ((derived-mode-p 'elfeed-search-mode)
+        (elfeed-search-selected :ignore-region)))
+      (user-error "No Elfeed entry at point")))
 
 
 ;; ── Tagging helpers (moved here from `elfeed-summary-org-protocol') ──
@@ -114,7 +114,10 @@ Returns the chosen entry or nil if aborted."
 
 (defun elfeed-summary--save-summary (entry text)
   "Save TEXT as summary for ENTRY and update the modification timestamp."
+  (unless (and (stringp text) (not (string-blank-p text)))
+    (user-error "Cannot save an empty summary"))
   (elfeed-summary--elfeed-tag-1 entry 'summarized)
+  (elfeed-summary--elfeed-untag-1 entry 'NO-CONTEXT)
   (elfeed-summary--elfeed-untag-1 entry 'to-summarize)
   (elfeed-meta--put entry :summary text)
   (elfeed-meta--put entry :summary-modified-at (float-time)))
@@ -193,27 +196,37 @@ Returns the chosen entry or nil if aborted."
 ;; url operations ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 (defun elfeed-summary--skip-http-headers ()
-  "Move point past HTTP headers in the current buffer.
-Assumes point is at the beginning of the buffer."
+  "Move point to the HTTP response body or signal an error."
   (goto-char (point-min))
-  (re-search-forward "^$")
-  (forward-char))
+  (when (and (boundp 'url-http-response-status)
+             (integerp url-http-response-status)
+             (not (<= 200 url-http-response-status 299)))
+    (error "HTTP request failed (status %s)" url-http-response-status))
+  (unless (re-search-forward "\r?\n\r?\n" nil t)
+    (error "HTTP response has no header terminator")))
 
 (defun elfeed-summary--http-get-json (url)
-  (with-current-buffer
-      (url-retrieve-synchronously url t t 30)
-    (elfeed-summary--skip-http-headers)
-    (json-parse-buffer
-     :object-type 'alist
-     :array-type 'list)))
+  "Retrieve JSON from URL and always release its response buffer."
+  (elfeed-summary--http-get url
+                            (lambda ()
+                              (json-parse-buffer :object-type 'alist
+                                                 :array-type 'list))))
+
+(defun elfeed-summary--http-get (url parser)
+  "Retrieve URL and call PARSER in its response body."
+  (let ((buffer (url-retrieve-synchronously url t t 30)))
+    (unless (buffer-live-p buffer)
+      (error "HTTP retrieval failed"))
+    (unwind-protect
+        (with-current-buffer buffer
+          (elfeed-summary--skip-http-headers)
+          (funcall parser))
+      (kill-buffer buffer))))
 
 (defun elfeed-summary--http-get-xml (url)
-  (with-current-buffer
-      (url-retrieve-synchronously url t t 30)
-    (elfeed-summary--skip-http-headers)
-    (libxml-parse-xml-region
-     (point)
-     (point-max))))
+  "Retrieve XML from URL and always release its response buffer."
+  (elfeed-summary--http-get url
+                            (lambda () (libxml-parse-xml-region (point) (point-max)))))
 
 (defun elfeed-summary--xml-get-children (node tag)
   (seq-filter
@@ -250,31 +263,40 @@ Assumes point is at the beginning of the buffer."
 ;; ─── time string operation ─────────────────────────────────────────────────;
 
 (defun elfeed-summary--parse-rdf-date (date-str)
-  "Try to parse DATE-STR as ISO 8601 or fallback.
-Return a time value (seconds since epoch) or nil."
+  "Parse DATE-STR into an Emacs time value, or nil on failure."
   (when (stringp date-str)
-    (condition-case nil
-        (if (fboundp 'iso8601-parse-string)
-            (let ((time (iso8601-parse-string date-str)))
-              (encode-time (decoded-time-add time (make-decoded-time))))
+    (or (ignore-errors (encode-time (iso8601-parse date-str)))
+        (ignore-errors
           (let ((parsed (parse-time-string date-str)))
-            (when (car parsed) ; at least year
-              (encode-time parsed))))
-      (error nil))))
+            (when (nth 5 parsed) (encode-time parsed)))))))
 
 
 
 ;; ─── UI refresh ────────────────────────────────────────────────────────────;
 
 (defun elfeed-summary--refresh-elfeed-ui ()
-  "Refresh the elfeed search and show buffers if they are visible."
-  (when (get-buffer "*elfeed-search*")
-    (with-current-buffer "*elfeed-search*"
-      (elfeed-search-update :force)))
-  (when (get-buffer "*elfeed-entry*")
-    (with-current-buffer "*elfeed-entry*"
-      (when (and (boundp 'elfeed-show-entry) elfeed-show-entry)
-        (elfeed-show-refresh)))))
+  "Refresh live Elfeed search and show buffers."
+  (dolist (buffer (buffer-list))
+    (with-current-buffer buffer
+      (cond
+       ((derived-mode-p 'elfeed-search-mode) (elfeed-search-update :force))
+       ((and (derived-mode-p 'elfeed-show-mode) elfeed-show-entry)
+        (elfeed-show-refresh))))))
+
+(defun elfeed-summary--author-name (author)
+  "Extract an author name from an Elfeed plist or legacy record."
+  (or (cond
+       ((stringp author) author)
+       ((and (consp author) (keywordp (car author))) (plist-get author :name))
+       ((and (consp author) (eq (car author) 'name)) (cadr author))
+       ((and (consp author) (consp (car author))) (alist-get 'name author)))
+      ""))
+
+(defun elfeed-summary--format-author (author)
+  "Render upstream and historical author records safely."
+  (if (and (consp author) (keywordp (car author)))
+      (elfeed-show--format-author author)
+    (elfeed-summary--author-name author)))
 
 (provide 'elfeed-summary-utils)
 ;; Local Variables:
